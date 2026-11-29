@@ -178,7 +178,7 @@ namespace AIUsageManager
                         var received = clock();
                         if (status == 401) return new FetchResult { Error = "再ログインが必要です", NeedsLogin = true, Status = status };
                         if (status == 403) return new FetchResult { Error = "取得先がアクセスを拒否しました", Status = status };
-                        if (status == 429) return new FetchResult { Error = "取得制限中・5分後に再試行", Status = status, RateLimited = true, ReceivedAt = received, RetryAfter = RetryAfter(response.Headers.RetryAfter, received) };
+                        if (status == 429) return new FetchResult { Error = "取得制限中・5分後に再試行", Status = status, RateLimited = true, ReceivedAt = received, RetryAfter = RetryAfter(response.Headers.RetryAfter) };
                         if (!response.IsSuccessStatusCode) return new FetchResult { Error = "使用量の取得先に接続できません", Status = status };
                         return new FetchResult { Body = await response.Content.ReadAsStringAsync().ConfigureAwait(false), Status = status, ReceivedAt = received };
                     }
@@ -187,13 +187,10 @@ namespace AIUsageManager
                 catch (OperationCanceledException) { return new FetchResult { Error = "通信がタイムアウトしました" }; }
             }
         }
-        static TimeSpan? RetryAfter(RetryConditionHeaderValue header, DateTimeOffset received)
-        {
-            if (header == null) return null;
-            if (header.Delta.HasValue) return header.Delta;
-            if (header.Date.HasValue) return header.Date.Value - received;
-            return null;
-        }
+        // Only a number of seconds counts, 0 included (Claude sends retry-after: 0 with a real 429). A date or any other
+        // value counts as no Retry-After (section 3.2).
+        static TimeSpan? RetryAfter(RetryConditionHeaderValue header)
+        { return header == null ? null : header.Delta; }
         static string Limited(DateTimeOffset until) { return "取得制限中・" + until.ToLocalTime().ToString("HH:mm") + " 以降に再試行"; }
         SharedResult Last(string provider) { lock (last) { SharedResult value; return last.TryGetValue(provider, out value) ? value : null; } }
         // This app's own last result counts as a recent fetch only when it is not more than 60 seconds ahead of the clock,

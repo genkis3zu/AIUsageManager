@@ -141,9 +141,10 @@ internal static partial class Tests
             var limited = FetchAt(none, new SharedHttp { Status = (HttpStatusCode)429 }, SharedNow, false)[0];
             Assert(!limited.HasData && limited.Status.Contains("取得制限中") && !limited.NeedsLogin);
         });
-        Check("Shared 10: Retry-After is followed between 3 and 60 minutes", () => {
-            foreach (var pair in new[] { new[] { "30", "2026-11-28T12:03:00.000Z" }, new[] { "600", "2026-11-28T12:10:00.000Z" }, new[] { "7200", "2026-11-28T13:00:00.000Z" },
-                new[] { "Sat, 28 Nov 2026 12:20:00 GMT", "2026-11-28T12:20:00.000Z" } })
+        Check("Shared 10: Retry-After in seconds is followed between 3 and 60 minutes, and any other value counts as none", () => {
+            foreach (var pair in new[] { new[] { "30", "2026-11-28T12:03:00.000Z" }, new[] { "0", "2026-11-28T12:03:00.000Z" }, new[] { "600", "2026-11-28T12:10:00.000Z" },
+                new[] { "7200", "2026-11-28T13:00:00.000Z" }, new[] { "Sat, 28 Nov 2026 12:20:00 GMT", "2026-11-28T12:05:00.000Z" },
+                new[] { "-5", "2026-11-28T12:05:00.000Z" }, new[] { "soon", "2026-11-28T12:05:00.000Z" } })
             {
                 var root = Fixture(); ClaudeLogin(root);
                 FetchAt(root, new SharedHttp { Status = (HttpStatusCode)429, RetryAfter = pair[0] }, SharedNow, false);
@@ -228,6 +229,11 @@ internal static partial class Tests
                 Assert(!text.Contains("\"email\"") && !text.Contains("user_id") && !text.Contains("account_id") && !text.Contains("person@example.com"));
             Assert(claude.Contains("\"kept\"") && claude.Contains("\"emails\":\"kept too\"") && claude.Contains("\"utilization\":12") && claude.Contains("weekly_all"));
             Assert(codex.Contains("\"plan_type\":\"plus\"") && codex.Contains("\"used_percent\":43"));
+        });
+        Check("README.txt is put only into a folder this app created", () => {
+            var root = Fixture(); ClaudeLogin(root); Directory.CreateDirectory(Path.Combine(root, ".ai-usage-shared"));
+            FetchAt(root, new SharedHttp(), SharedNow, false);
+            Assert(File.Exists(SharedPath(root, "claude.json")) && !File.Exists(SharedPath(root, "README.txt")));
         });
         Check("Shared 15: codex.json is not used for Claude", () => {
             var root = Fixture(); ClaudeLogin(root); PutResult(root, "codex", "2026-11-28T11:58:00Z", OtherClaudeBody); var handler = new SharedHttp();

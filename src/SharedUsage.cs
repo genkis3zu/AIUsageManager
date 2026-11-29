@@ -146,8 +146,10 @@ namespace AIUsageManager
             string temp = null;
             try
             {
+                // README.txt goes in only when this app creates the folder (section 2).
+                bool created = !Directory.Exists(folder);
                 Directory.CreateDirectory(folder);
-                PutReadMe();
+                if (created) PutReadMe();
                 int process; using (var current = Process.GetCurrentProcess()) process = current.Id;
                 temp = Path.Combine(folder, name + "." + process + ".tmp");
                 File.WriteAllText(temp, Serialize(content), new UTF8Encoding(false));
