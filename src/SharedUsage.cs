@@ -109,8 +109,11 @@ namespace AIUsageManager
         // Times are ISO 8601 text ending in Z (or z) or an offset such as +09:00, +0900 or +09 (section 3). Seconds may be
         // left out, and a fraction may follow the seconds; digits finer than milliseconds are cut. A number, a date alone,
         // a time with neither Z nor an offset (another app might read it as local time) or any other text is not a time here.
-        static readonly Regex TimeShape = new Regex("^(?<minute>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(?::(?<second>[0-9]{2})(?:\\.(?<fraction>[0-9]+))?)?(?<zone>[Zz]|[+-][0-9]{2}(?::?[0-9]{2})?)\\z", RegexOptions.CultureInvariant);
-        static readonly string[] TimeFormats = { "yyyy-MM-dd'T'HH:mm:sszzz", "yyyy-MM-dd'T'HH:mm:ss.FFFzzz" };
+        // Hours are 00-23, minutes and seconds 00-59, and the date must exist. The offset (hours 00-23, minutes 00-59) is
+        // subtracted here rather than by .NET, which refuses offsets over 14 hours that the other app accepts.
+        static readonly Regex TimeShape = new Regex("^(?<minute>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(?::(?<second>[0-9]{2})(?:\\.(?<fraction>[0-9]+))?)?" +
+            "(?:(?<utc>[Zz])|(?<sign>[+-])(?<zoneHour>[0-9]{2})(?::?(?<zoneMinute>[0-9]{2}))?)\\z", RegexOptions.CultureInvariant);
+        static readonly string[] TimeFormats = { "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.FFF" };
         static DateTimeOffset? Time(Dictionary<string, object> data, string key)
         {
             string value = Json.Str(data, key);
@@ -119,13 +122,19 @@ namespace AIUsageManager
             string second = shape.Groups["second"].Success ? shape.Groups["second"].Value : "00";
             string fraction = shape.Groups["fraction"].Value;
             if (fraction.Length > 3) fraction = fraction.Substring(0, 3);
-            string zone = shape.Groups["zone"].Value;
-            if (zone == "Z" || zone == "z") zone = "+00:00";
-            else if (zone.Length == 3) zone += ":00";
-            else if (zone.Length == 5) zone = zone.Substring(0, 3) + ":" + zone.Substring(3);
-            string text = shape.Groups["minute"].Value + ":" + second + (fraction.Length > 0 ? "." + fraction : "") + zone;
-            DateTimeOffset result;
-            return DateTimeOffset.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out result) ? result : (DateTimeOffset?)null;
+            DateTime clock;
+            if (!DateTime.TryParseExact(shape.Groups["minute"].Value + ":" + second + (fraction.Length > 0 ? "." + fraction : ""), TimeFormats,
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out clock)) return null;
+            int offset = 0;
+            if (!shape.Groups["utc"].Success)
+            {
+                int hours = int.Parse(shape.Groups["zoneHour"].Value, CultureInfo.InvariantCulture);
+                int minutes = shape.Groups["zoneMinute"].Success ? int.Parse(shape.Groups["zoneMinute"].Value, CultureInfo.InvariantCulture) : 0;
+                if (hours > 23 || minutes > 59) return null;
+                offset = (hours * 60 + minutes) * (shape.Groups["sign"].Value == "-" ? -1 : 1);
+            }
+            try { return new DateTimeOffset(DateTime.SpecifyKind(clock, DateTimeKind.Utc)).AddMinutes(-offset); }
+            catch (ArgumentOutOfRangeException) { return null; }
         }
         static string Text(DateTimeOffset value) { return value.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture); }
         static string Serialize(object value) { return new JavaScriptSerializer { MaxJsonLength = 4194304, RecursionLimit = 64 }.Serialize(value); }

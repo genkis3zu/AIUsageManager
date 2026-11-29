@@ -145,7 +145,9 @@ internal static partial class Tests
         Check("Shared 10: Retry-After in seconds is followed between 3 and 60 minutes, and any other value counts as none", () => {
             foreach (var pair in new[] { new[] { "30", "2026-11-28T12:03:00.000Z" }, new[] { "0", "2026-11-28T12:03:00.000Z" }, new[] { "600", "2026-11-28T12:10:00.000Z" },
                 new[] { "7200", "2026-11-28T13:00:00.000Z" }, new[] { "Sat, 28 Nov 2026 12:20:00 GMT", "2026-11-28T12:05:00.000Z" },
-                new[] { "-5", "2026-11-28T12:05:00.000Z" }, new[] { "soon", "2026-11-28T12:05:00.000Z" } })
+                new[] { "-5", "2026-11-28T12:05:00.000Z" }, new[] { "soon", "2026-11-28T12:05:00.000Z" },
+                new[] { "1.5", "2026-11-28T12:05:00.000Z" }, new[] { "+30", "2026-11-28T12:05:00.000Z" }, new[] { "2147483648", "2026-11-28T12:05:00.000Z" },
+                new[] { "2147483647", "2026-11-28T13:00:00.000Z" } })
             {
                 var root = Fixture(); ClaudeLogin(root);
                 FetchAt(root, new SharedHttp { Status = (HttpStatusCode)429, RetryAfter = pair[0] }, SharedNow, false);
@@ -414,14 +416,18 @@ internal static partial class Tests
                 Assert(handler.Claude == 0 && value.RecordedAt == At(pair[1]));
             }
             foreach (var pair in new[] { new[] { "2026-11-28T06:58:00-05:00", "2026-11-28T11:58:00Z" }, new[] { "2026-11-28T06:58:00-0500", "2026-11-28T11:58:00Z" },
-                new[] { "2026-11-28T06:58:00-05", "2026-11-28T11:58:00Z" } })
+                new[] { "2026-11-28T06:58:00-05", "2026-11-28T11:58:00Z" },
+                // Any offset hour 00-23 is subtracted by this app, also those .NET's own reading refuses (over 14 hours).
+                new[] { "2026-11-29T07:58:00+20:00", "2026-11-28T11:58:00Z" }, new[] { "2026-11-27T12:00:00-23:59", "2026-11-28T11:59:00Z" } })
             {
                 var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", pair[0], OtherClaudeBody); var handler = new SharedHttp();
                 var value = FetchAt(root, handler, SharedNow, false)[0];
                 Assert(handler.Claude == 0 && value.RecordedAt == At(pair[1]));
             }
             // A wrong month, a date alone, a fraction of a minute, a line break after the time and hour 24 are not times here.
-            foreach (string time in new[] { "2026-13-28T11:58:00Z", "2026-11-28", "2026-11-28Z", "2026-11-28T11:58.5Z", "2026-11-28T11:58:00Z\\n", "2026-11-28T24:00:00Z" })
+            foreach (string time in new[] { "2026-13-28T11:58:00Z", "2026-02-30T11:58:00Z", "2026-13-01T11:58:00Z", "2026-11-28", "2026-11-28Z", "2026-11-28T11:58.5Z",
+                "2026-11-28T11:58:00Z\\n", " 2026-11-28T11:58:00Z", "2026-11-28T24:00:00Z", "2026-11-28T11:60:00Z", "2026-11-28T11:58:60Z",
+                "2026-11-28T11:58:00+24:00", "2026-11-28T11:58:00+09:60", "2026-11-28T11:58:00+9", "2026-11-28T11:58:00+09:0" })
             {
                 var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", time, OtherClaudeBody); var wrong = new SharedHttp();
                 FetchAt(root, wrong, SharedNow, false); Assert(wrong.Claude == 1);
