@@ -424,10 +424,12 @@ internal static partial class Tests
                 var value = FetchAt(root, handler, SharedNow, false)[0];
                 Assert(handler.Claude == 0 && value.RecordedAt == At(pair[1]));
             }
-            // A wrong month, a date alone, a fraction of a minute, a line break after the time and hour 24 are not times here.
+            // A wrong month, a date alone, a fraction of a minute, a line break after the time and hour 24 are not times here,
+            // nor is a date and time joined by a lowercase t or a space, or a fraction after a comma (section 3).
             foreach (string time in new[] { "2026-13-28T11:58:00Z", "2026-02-30T11:58:00Z", "2026-13-01T11:58:00Z", "2026-11-28", "2026-11-28Z", "2026-11-28T11:58.5Z",
                 "2026-11-28T11:58:00Z\\n", " 2026-11-28T11:58:00Z", "2026-11-28T24:00:00Z", "2026-11-28T11:60:00Z", "2026-11-28T11:58:60Z",
-                "2026-11-28T11:58:00+24:00", "2026-11-28T11:58:00+09:60", "2026-11-28T11:58:00+9", "2026-11-28T11:58:00+09:0" })
+                "2026-11-28T11:58:00+24:00", "2026-11-28T11:58:00+09:60", "2026-11-28T11:58:00+9", "2026-11-28T11:58:00+09:0",
+                "2026-11-28t11:58:00Z", "2026-11-28 11:58:00Z", "2026-11-28T11:58:00,5Z" })
             {
                 var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", time, OtherClaudeBody); var wrong = new SharedHttp();
                 FetchAt(root, wrong, SharedNow, false); Assert(wrong.Claude == 1);
