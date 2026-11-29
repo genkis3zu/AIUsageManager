@@ -35,7 +35,8 @@ namespace AIUsageManager
             "This folder is shared by apps that show AI usage (for example \"Input Assistant for AI Agents\"\n" +
             "for VS Code and \"AIUsageManager\"). Each app writes the usage it fetched here so that the other\n" +
             "apps on this PC can reuse it instead of calling the same service again.\n" +
-            "It contains usage numbers and reset times only. No login information is stored here.\n" +
+            "It contains the usage responses the apps received (with email, user_id and account_id removed),\n" +
+            "such as usage numbers, reset times and plan names. No login information is stored here.\n" +
             "It is safe to delete this folder at any time; the apps will create it again.\n";
         static readonly string Writer = "ai-usage-manager/" + typeof(SharedUsageFolder).Assembly.GetName().Version.ToString(3);
         readonly string folder;
@@ -105,23 +106,24 @@ namespace AIUsageManager
             return null;
         }
         static double? Number(Dictionary<string, object> data, string key) { return Json.Number(Json.Get(data, key)); }
-        // Times are ISO 8601 text ending in Z or an offset such as +09:00, +0900 or +09 (section 3). Seconds and a fraction
-        // may be left out; a fraction is cut to the 7 digits .NET keeps. A number, a time with neither Z nor an offset
-        // (another app might read it as local time) or any other text is not a time here.
-        static readonly Regex TimeShape = new Regex("^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(:[0-9]{2})?(\\.[0-9]+)?([Zz]|[+-][0-9]{2}(:?[0-9]{2})?)$", RegexOptions.CultureInvariant);
-        static readonly string[] TimeFormats = { "yyyy-MM-dd'T'HH:mm:sszzz", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz" };
+        // Times are ISO 8601 text ending in Z (or z) or an offset such as +09:00, +0900 or +09 (section 3). Seconds may be
+        // left out, and a fraction may follow the seconds; digits finer than milliseconds are cut. A number, a date alone,
+        // a time with neither Z nor an offset (another app might read it as local time) or any other text is not a time here.
+        static readonly Regex TimeShape = new Regex("^(?<minute>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(?::(?<second>[0-9]{2})(?:\\.(?<fraction>[0-9]+))?)?(?<zone>[Zz]|[+-][0-9]{2}(?::?[0-9]{2})?)\\z", RegexOptions.CultureInvariant);
+        static readonly string[] TimeFormats = { "yyyy-MM-dd'T'HH:mm:sszzz", "yyyy-MM-dd'T'HH:mm:ss.FFFzzz" };
         static DateTimeOffset? Time(Dictionary<string, object> data, string key)
         {
             string value = Json.Str(data, key);
             var shape = value == null ? null : TimeShape.Match(value);
             if (shape == null || !shape.Success) return null;
-            string fraction = shape.Groups[3].Value;
-            if (fraction.Length > 8) fraction = fraction.Substring(0, 8);
-            string zone = shape.Groups[4].Value;
+            string second = shape.Groups["second"].Success ? shape.Groups["second"].Value : "00";
+            string fraction = shape.Groups["fraction"].Value;
+            if (fraction.Length > 3) fraction = fraction.Substring(0, 3);
+            string zone = shape.Groups["zone"].Value;
             if (zone == "Z" || zone == "z") zone = "+00:00";
             else if (zone.Length == 3) zone += ":00";
             else if (zone.Length == 5) zone = zone.Substring(0, 3) + ":" + zone.Substring(3);
-            string text = shape.Groups[1].Value + (shape.Groups[2].Success ? shape.Groups[2].Value : ":00") + fraction + zone;
+            string text = shape.Groups["minute"].Value + ":" + second + (fraction.Length > 0 ? "." + fraction : "") + zone;
             DateTimeOffset result;
             return DateTimeOffset.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out result) ? result : (DateTimeOffset?)null;
         }

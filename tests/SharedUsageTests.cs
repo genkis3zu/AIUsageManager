@@ -72,7 +72,8 @@ internal static partial class Tests
             Assert(Canonical(file["body"]) == Canonical(new JavaScriptSerializer().DeserializeObject(handler.ClaudeBody)));
             var bytes = File.ReadAllBytes(SharedPath(root, "claude.json"));
             Assert(bytes[0] == (byte)'{' && !Encoding.UTF8.GetString(bytes).Contains("fixture-claude"));
-            Assert(File.ReadAllText(SharedPath(root, "README.txt")).Contains("No login information is stored here."));
+            string readMe = File.ReadAllText(SharedPath(root, "README.txt"));
+            Assert(readMe.Contains("such as usage numbers, reset times and plan names. No login information is stored here.") && !readMe.Contains("reset times only"));
             Assert(!Directory.GetFiles(Path.Combine(root, ".ai-usage-shared"), "*.tmp").Any() && !File.Exists(SharedPath(root, "claude.rate-limit.json")));
         });
         Check("Shared 2: claude.json from 11:58 is shown with its own time and left as it is", () => {
@@ -343,6 +344,26 @@ internal static partial class Tests
                 Assert(held.Claude == 1 && Shows(value, 34) && value.RecordedAt == SharedNow);
             }
         });
+        Check("A readable shared file newer than this app's own result is shown, also when the own result is ahead of the clock", () => {
+            var root = Fixture(); ClaudeLogin(root); var handler = new SharedHttp(); var now = new[] { At("2026-11-28T11:55:00Z") };
+            using (var http = new HttpClient(handler, false))
+            {
+                var service = new UsageService(root, http, () => now[0]);
+                service.FetchAllAsync(CancellationToken.None, false).GetAwaiter().GetResult();
+                PutResult(root, "claude", "2026-11-28T11:58:00Z", OtherClaudeBody); now[0] = SharedNow;
+                var value = service.FetchAllAsync(CancellationToken.None, false).GetAwaiter().GetResult()[0];
+                Assert(handler.Claude == 1 && Shows(value, 60) && value.RecordedAt == At("2026-11-28T11:58:00Z"));
+            }
+            var back = Fixture(); ClaudeLogin(back); var calls = new SharedHttp(); var clock = new[] { SharedNow };
+            using (var http = new HttpClient(calls, false))
+            {
+                var service = new UsageService(back, http, () => clock[0]);
+                service.FetchAllAsync(CancellationToken.None, false).GetAwaiter().GetResult();
+                clock[0] = At("2026-11-28T11:51:00Z"); PutResult(back, "claude", "2026-11-28T11:50:00Z", OtherClaudeBody);
+                var value = service.FetchAllAsync(CancellationToken.None, false).GetAwaiter().GetResult()[0];
+                Assert(calls.Claude == 1 && Shows(value, 60) && value.RecordedAt == At("2026-11-28T11:50:00Z"));
+            }
+        });
         Check("Reuse ends at exactly 270 seconds for a timed refresh and 180 seconds for one by hand", () => {
             foreach (var row in new[] { new object[] { "2026-11-28T11:55:31Z", false, 0 }, new object[] { "2026-11-28T11:55:30Z", false, 1 },
                 new object[] { "2026-11-28T11:57:01Z", true, 0 }, new object[] { "2026-11-28T11:57:00Z", true, 1 } })
@@ -383,15 +404,28 @@ internal static partial class Tests
             var offset = Fixture(); ClaudeLogin(offset); PutResult(offset, "claude", "2026-11-28T20:58:00.5+09:00", OtherClaudeBody); var reuse = new SharedHttp();
             var shown = FetchAt(offset, reuse, SharedNow, false)[0];
             Assert(reuse.Claude == 0 && shown.RecordedAt == At("2026-11-28T11:58:00.5Z"));
-            foreach (var pair in new[] { new[] { "2026-11-28T11:58:00.123456789Z", "2026-11-28T11:58:00.1234567Z" }, new[] { "2026-11-28T11:58:00z", "2026-11-28T11:58:00Z" },
+            // Digits finer than milliseconds are cut (section 3).
+            foreach (var pair in new[] { new[] { "2026-11-28T11:58:00.123456789Z", "2026-11-28T11:58:00.123Z" }, new[] { "2026-11-28T11:58:00.9999Z", "2026-11-28T11:58:00.999Z" },
+                new[] { "2026-11-28T11:58:00z", "2026-11-28T11:58:00Z" },
                 new[] { "2026-11-28T11:58Z", "2026-11-28T11:58:00Z" }, new[] { "2026-11-28T20:58:00+09", "2026-11-28T11:58:00Z" }, new[] { "2026-11-28T20:58:00+0900", "2026-11-28T11:58:00Z" } })
             {
                 var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", pair[0], OtherClaudeBody); var handler = new SharedHttp();
                 var value = FetchAt(root, handler, SharedNow, false)[0];
                 Assert(handler.Claude == 0 && value.RecordedAt == At(pair[1]));
             }
-            var month = Fixture(); ClaudeLogin(month); PutResult(month, "claude", "2026-13-28T11:58:00Z", OtherClaudeBody); var wrong = new SharedHttp();
-            FetchAt(month, wrong, SharedNow, false); Assert(wrong.Claude == 1);
+            foreach (var pair in new[] { new[] { "2026-11-28T06:58:00-05:00", "2026-11-28T11:58:00Z" }, new[] { "2026-11-28T06:58:00-0500", "2026-11-28T11:58:00Z" },
+                new[] { "2026-11-28T06:58:00-05", "2026-11-28T11:58:00Z" } })
+            {
+                var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", pair[0], OtherClaudeBody); var handler = new SharedHttp();
+                var value = FetchAt(root, handler, SharedNow, false)[0];
+                Assert(handler.Claude == 0 && value.RecordedAt == At(pair[1]));
+            }
+            // A wrong month, a date alone, a fraction of a minute, a line break after the time and hour 24 are not times here.
+            foreach (string time in new[] { "2026-13-28T11:58:00Z", "2026-11-28", "2026-11-28Z", "2026-11-28T11:58.5Z", "2026-11-28T11:58:00Z\\n", "2026-11-28T24:00:00Z" })
+            {
+                var root = Fixture(); ClaudeLogin(root); PutResult(root, "claude", time, OtherClaudeBody); var wrong = new SharedHttp();
+                FetchAt(root, wrong, SharedNow, false); Assert(wrong.Claude == 1);
+            }
             var ahead = Fixture(); ClaudeLogin(ahead); PutResult(ahead, "claude", "2026-11-28T12:01:00Z", OtherClaudeBody); var held = new SharedHttp();
             FetchAt(ahead, held, SharedNow, false); Assert(held.Claude == 0);
             var further = Fixture(); ClaudeLogin(further); PutResult(further, "claude", "2026-11-28T12:01:01Z", OtherClaudeBody); var calls = new SharedHttp();

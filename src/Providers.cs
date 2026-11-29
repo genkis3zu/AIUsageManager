@@ -222,7 +222,7 @@ namespace AIUsageManager
         {
             var current = Current(own, now);
             if (file != null && (current == null || file.FetchedAt > current.FetchedAt) && parse(file.Body, file.FetchedAt).HasData) return file;
-            return current ?? own ?? file;
+            return own ?? file;
         }
         // Calls the service only when the shared folder has no recent result and no limit, and leaves what it got there.
         // Returns the usage to show, or null with the reason put in failure.

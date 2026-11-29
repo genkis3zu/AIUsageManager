@@ -50,13 +50,14 @@
 This folder is shared by apps that show AI usage (for example "Input Assistant for AI Agents"
 for VS Code and "AIUsageManager"). Each app writes the usage it fetched here so that the other
 apps on this PC can reuse it instead of calling the same service again.
-It contains usage numbers and reset times only. No login information is stored here.
+It contains the usage responses the apps received (with email, user_id and account_id removed),
+such as usage numbers, reset times and plan names. No login information is stored here.
 It is safe to delete this folder at any time; the apps will create it again.
 ```
 
 ## 3. ファイルの形
 
-文字コードは UTF-8（BOM なし）。JSON のオブジェクト 1 つ。時刻はすべて UTC の ISO 8601 の文字列。**書くときは、常にミリ秒つきで末尾を `Z` にする**（例 `2026-11-28T10:41:05.239Z`）。読むときは、時刻として読める ISO 8601 の文字列なら受け付ける。数値の時刻は受け付けない。
+文字コードは UTF-8（BOM なし）。JSON のオブジェクト 1 つ。時刻はすべて UTC の ISO 8601 の文字列。**書くときは、常にミリ秒つきで末尾を `Z` にする**（例 `2026-11-28T10:41:05.239Z`）。読むときに受け付けるのは、**末尾が `Z`（`z` も可）か時差（`+09:00`・`+0900`・`+09` の形）の、ISO 8601 の日付と時刻**だけ。秒と小数は省いてもよい（小数は何桁あってもよく、ミリ秒より細かい桁は切り捨てる）。次のものは受け付けない（そのファイルを無いものとして扱う）: 時差の無いもの（例 `2026-11-28T11:58:00`。読む側の言語によって UTC とも PC の地域の時刻とも解釈され、アプリの間で時刻がずれるため）、日付だけのもの、数値。時差つきの時刻は、言語の標準の関数に任せず、時差を自分で引いて UTC に直す（言語によって受け付ける形が違うため）。
 
 ### 3.1 `<名前>.json`（最後に成功した取得の結果）
 
@@ -118,7 +119,7 @@ It is safe to delete this folder at any time; the apps will create it again.
 
 **ログイン情報が無い・期限が切れているときは、この手順に入らない。** 共有の場所は見ずに、今までどおり「ログインが必要」などの表示にする（ログアウトしているのに、ほかのアプリが取得した値が出るのを防ぐ）。
 
-取得先を呼ぶ前に、毎回この順で確かめる。以下の「最後に成功した取得の時刻」は、**`<名前>.json` の `fetchedAt` と、自分が持っている最後の結果の時刻のうち、新しいほう**を指す（共有の場所に書けている間は `fetchedAt` と同じ。書けないときにだけ違いが出る）。
+取得先を呼ぶ前に、毎回この順で確かめる。以下の「最後に成功した取得の時刻」は、**`<名前>.json` の `fetchedAt` と、自分が持っている最後の結果の時刻のうち、新しいほう**を指す（共有の場所に書けている間は `fetchedAt` と同じ。書けないときにだけ違いが出る）。自分が持っている最後の結果の時刻が、今より 60 秒を超えて先のとき（PC の時計を戻したあとなど）は、その時刻を「最後に成功した取得の時刻」に数えない（数えると、時計が追いつくまで呼ばなくなる）。表示には、ほかに出せるものが無ければその結果を使ってよい。
 
 1. **`<名前>.json` を読む。** 読めたかどうかにかかわらず、「最後に成功した取得の時刻」からの経過が「再利用の上限」より短ければ、**呼ばない**。表示は、`<名前>.json`（6 節の検査に通ったもの）と自分が持っている最後の結果のうち、新しいほうを使う。
 2. **`<名前>.rate-limit.json` を読む。** 読めて、`until` が今より先で、かつ「最後に成功した取得の時刻」が `observedAt` より前（または成功した取得が 1 つも無い）なら、**呼ばない**。表示は 1 と同じく新しいほうを使う。`until` を過ぎたら、もう一度この手順を最初から行う（専用のタイマーは必須ではない。次の定期的な取得のときでよい）。
@@ -227,6 +228,10 @@ It is safe to delete this folder at any time; the apps will create it again.
   - `README.txt` は、フォルダーを作ったアプリが、作ったそのときに置く。フォルダーがすでにあるときは、`README.txt` が無くても置かなくてよい（2 節）。
   - 「解釈できない」は、応答から使用量の枠を 1 つも読めないことを指す（6 節）。
   - 数値（180 秒、30 秒、60 分、1 MB）は変えていない。
+- 2026-11-29（第 1 版のまま。AIUsageManager 側からの相談による）:
+  - 受け付ける時刻の形を決め直した（3 節）。末尾が `Z` / `z` か時差（`+09:00`・`+0900`・`+09`）のものだけ。時差の無いものは受け付けない。上の「ISO 8601 の日付と時刻の形だけ」の項目のうち、時差の無い形に関する部分はこちらで置き換える。
+  - `README.txt` の文を、実際に入るもの（応答そのもの。プランの名前なども入る）に合わせて直した（2 節）。すでに置いてある `README.txt` は書き換えなくてよい。
+  - 自分が持っている最後の結果の時刻が、今より 60 秒を超えて先のときは、「最後に成功した取得の時刻」に数えない（5 節）。
 
 ## 11. 仕様を変えるとき
 

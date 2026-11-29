@@ -55,6 +55,9 @@ int RunTests(int argc,wchar_t** argv)
     state.activate(L"b",false);assert(state.begin_refresh(4000004)&&!state.by_hand());state.finish_refresh(4000005);
     assert(state.begin_refresh(4300005));state.request_by_hand();state.restore(L"b",false,false);state.finish_refresh(4300006);
     state.activate(L"b",false);assert(state.begin_refresh(4300007)&&!state.by_hand());state.finish_refresh(4300008);state.remove(L"b");
+    // With another widget still active, closing one keeps the press for the next fetch.
+    state.activate(L"a",false);state.activate(L"c",false);assert(state.begin_refresh(5000000));state.request_by_hand();state.deactivate(L"a");state.finish_refresh(5000001);
+    assert(state.begin_refresh(5000002)&&state.by_hand());state.finish_refresh(5000003);state.remove(L"a");state.remove(L"c");
     std::wcout<<L"PASS widget refresh by hand only after its refresh button, also when pressed during a refresh\n";
     wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);
     assert(RunChild(path,L"--child-ok",3000).find("medium")!=std::string::npos);
