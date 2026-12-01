@@ -64,6 +64,8 @@ test('the reminder settings panel loads nothing external and checks the work fol
   // exported profiles. Both panels add to the global settings instead of replacing what the other one saved.
   assert.ok(js.includes("'getGlobalSettings'") && js.includes("'setGlobalSettings'") && !js.includes("'setSettings'"));
   assert.ok(js.includes('reminderCommand') && js.includes('reminderWorkdir') && js.includes('...globals'));
+  // Saved while typing too: a panel closed with the cursor still in a field must not lose what was typed there.
+  assert.ok(js.includes("addEventListener('input'"));
   const usage = fs.readFileSync(path.join(out, 'ui', 'settings.js'), 'utf8');
   assert.ok(usage.includes("send('setGlobalSettings', { ...globals, appPath: value })"));
 });

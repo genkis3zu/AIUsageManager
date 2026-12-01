@@ -27,20 +27,28 @@ function showGlobals(value) {
   $('workdir').value = typeof globals.reminderWorkdir === 'string' ? globals.reminderWorkdir : '';
   $('command').disabled = false; $('workdir').disabled = false;
 }
-function save() {
+// `typing`: saved while the text is being typed. A value that is not right yet is then not saved and not marked as wrong
+// (the mark comes when the field is left); a right one is saved, so closing the panel with the cursor still in a field
+// keeps what was typed.
+function save(typing) {
   if (globals === null) return;
   const command = $('command').value.trim(), workdir = $('workdir').value.trim();
-  let wrong = false;
-  if (command.length > MAX_COMMAND) { showNote('command', '命令は1024文字までです', true); wrong = true; } else showNote('command', NOTES.command, false);
-  if (workdir && !WORKDIR.test(workdir)) { showNote('workdir', 'フルパスを入力してください', true); wrong = true; } else showNote('workdir', NOTES.workdir, false);
-  if (wrong) return;
+  const badCommand = command.length > MAX_COMMAND, badWorkdir = workdir !== '' && !WORKDIR.test(workdir);
+  if (!typing || !badCommand) showNote('command', badCommand ? '命令は1024文字までです' : NOTES.command, badCommand);
+  if (!typing || !badWorkdir) showNote('workdir', badWorkdir ? 'フルパスを入力してください' : NOTES.workdir, badWorkdir);
+  if (badCommand || badWorkdir) return;
+  if (globals.reminderCommand === command && globals.reminderWorkdir === workdir) return;
   globals = { ...globals, reminderCommand: command, reminderWorkdir: workdir };
   send('setGlobalSettings', globals);
 }
+let typingTimer = null;
+function saveSoon() { clearTimeout(typingTimer); typingTimer = setTimeout(() => save(true), 400); }
 
 $('command').disabled = true; $('workdir').disabled = true;
-$('command').addEventListener('change', save);
-$('workdir').addEventListener('change', save);
+for (const id of ['command', 'workdir']) {
+  $(id).addEventListener('input', saveSoon);
+  $(id).addEventListener('change', () => { clearTimeout(typingTimer); save(false); });
+}
 
 // Called by Stream Deck when the panel opens.
 window.connectElgatoStreamDeckSocket = (port, propertyInspectorUUID, registerEvent) => {
