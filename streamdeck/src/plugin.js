@@ -14,6 +14,9 @@ const { parseArgs, StreamDeck } = require('./streamdeck');
 const POLL_MS = 5000, LONG_PRESS_MS = 500, RELAUNCH_POLLS_MS = [2000, 5000, 10000], NOTICE_MS = 5000;
 // The リマインダー key runs its script every minute and looks at the clock every 15 s (without running the script).
 const REMINDER_RUN_MS = 60000, REMINDER_CLOCK_MS = 15000;
+// The settings panel saves while typing; a changed command runs only after it has stayed the same this long, so a
+// half-typed command never runs.
+const REMINDER_SETTLE_MS = 3000;
 // The tray app is started by the plugin only right after Stream Deck starts (usually at sign-in).
 const START_WINDOW_MS = 60000;
 const SETTING_KEYS = ['style', 'metric', 'showReset', 'palette'];
@@ -25,7 +28,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   // Each リマインダー key's list, position, warning and clock, kept while the plugin runs, so a key that comes back
   // (another page or folder, the device connected again after sleep) continues where it stopped.
   const reminders = new Map();
-  let reminderSettings = normalizeReminderSettings(null);
+  let reminderSettings = normalizeReminderSettings(null), reminderChangedAt = -Infinity;
   let connection = initialConnection(), interval = null, pending = null, manualPath = '', starting = false, startChecked = false, startRun = 0;
   let settingsReceived = false, startWanted = false;
   const startedAt = now();
@@ -72,7 +75,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   }
   async function refreshReminder(context) {
     const r = reminders.get(context);
-    if (!r || r.running || !keys.has(context) || !reminderSet()) return;
+    if (!r || r.running || !keys.has(context) || !reminderSet() || now() - reminderChangedAt < REMINDER_SETTLE_MS) return;
     r.running = true;
     let result;
     try { result = await runReminder(reminderSettings); } catch { result = null; }
@@ -262,10 +265,18 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
       case 'didReceiveGlobalSettings': {
         const settings = payload.settings || {};
         manualPath = typeof settings.appPath === 'string' ? settings.appPath : '';
-        reminderSettings = normalizeReminderSettings({ command: settings.reminderCommand, workdir: settings.reminderWorkdir });
+        const next = normalizeReminderSettings({ command: settings.reminderCommand, workdir: settings.reminderWorkdir });
+        // The settings Stream Deck sends at start run at once; a change made later (the panel saves while typing) runs
+        // on every reminder key on show once it has stayed the same for REMINDER_SETTLE_MS.
+        const changed = settingsReceived && (next.command !== reminderSettings.command || next.workdir !== reminderSettings.workdir);
+        reminderSettings = next;
         settingsReceived = true;
-        // New reminder settings run at once on every reminder key on show.
-        for (const [shownContext, key] of keys) if (key.reminder) { render(shownContext); background(refreshReminder(shownContext)); }
+        const refreshShown = () => { for (const [shownContext, key] of keys) if (key.reminder) { render(shownContext); background(refreshReminder(shownContext)); } };
+        if (changed) {
+          reminderChangedAt = now();
+          for (const [shownContext, key] of keys) if (key.reminder) render(shownContext);
+          timers.setTimeout(() => { if (now() - reminderChangedAt >= REMINDER_SETTLE_MS) refreshShown(); }, REMINDER_SETTLE_MS);
+        } else refreshShown();
         await autoStart();
         return;
       }

@@ -528,9 +528,34 @@ test('missing reminder settings show the request and run nothing; new settings r
   const h = harness({ runs: [list('a')] });
   await remAppear(h, 'r1', {});
   await remGlobals(h); await flush();
+  assert.deepEqual(h.reminderRuns, []);
+  h.tick(3000); h.timers.timeouts.filter(t => t.ms === 3000).at(-1).fn(); await flush();
   assert.deepEqual(h.reminderRuns, [REM_SETTINGS]);
   assert.equal(shown(h.images('r1').at(-1)), 'a');
   assert.deepEqual(h.settings('r1'), []);
+});
+// The panel saves while typing, so a command must stay the same for 3 s before it runs: a half-typed command
+// (say, without its --dry-run yet) never runs.
+test('a changed reminder command runs only after it stays the same for 3 s', async () => {
+  const h = harness({ runs: [list('a')] });
+  await remAppear(h);
+  assert.equal(h.reminderRuns.length, 1);
+  await remGlobals(h, { command: 'python r', workdir: 'C:\\Notes' }); await flush();
+  await remGlobals(h, { command: 'python r.py', workdir: 'C:\\Notes' }); await flush();
+  minute(h).fn(); await press(h, 'r1', 100); await flush();
+  assert.equal(h.reminderRuns.length, 1);
+  const settles = h.timers.timeouts.filter(t => t.ms === 3000);
+  assert.equal(settles.length, 2);
+  h.tick(1000); settles[0].fn(); await flush();
+  assert.equal(h.reminderRuns.length, 1);
+  h.tick(2000); settles[1].fn(); await flush();
+  assert.deepEqual(h.reminderRuns.slice(1), [{ command: 'python r.py', workdir: 'C:\\Notes' }]);
+});
+test('the reminder settings Stream Deck sends at start run at once', async () => {
+  const h = harness({ runs: [list('a')] });
+  await h.plugin.handle(appear('r1', REM)); await remGlobals(h); await flush();
+  assert.deepEqual(h.reminderRuns, [REM_SETTINGS]);
+  assert.equal(h.timers.timeouts.filter(t => t.ms === 3000).length, 0);
 });
 test('a command that comes with the key itself (an imported profile) never runs', async () => {
   const h = harness({ runs: [list('a')] });
