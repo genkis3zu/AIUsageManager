@@ -33,14 +33,22 @@ function parseWaiting(v) {
   const unreadable=(Array.isArray(v.unreadable)?v.unreadable:[]).filter(u=>u && typeof u==='object' && WAIT_SERVICES.includes(u.service)).slice(0,3).map(u=>({service:u.service,reason:text(u.reason,40)}));
   return {items,unreadable};
 }
+// The last いまやってること record (or none yet today) for the Stream Deck key. null: not sent or not well formed.
+const NOW_DOING_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+function parseNowDoing(v) {
+  if(!v || typeof v!=='object' || Array.isArray(v)) return null;
+  if(v.none===true) return {none:true};
+  if(typeof v.time!=='string' || !NOW_DOING_TIME.test(v.time) || typeof v.text!=='string' || !v.text.trim() || !date(v.at)) return null;
+  return {time:v.time,text:text(v.text,100),at:v.at};
+}
 function emptyServices() { return names.map(name => ({name, plan:'', source:'', status:'', recordedAt:null, needsLogin:false, windows:[]})); }
 function parseSnapshot(json) {
   if(typeof json !== 'string' || Buffer.byteLength(json, 'utf8') > 65536) throw new Error('Invalid snapshot');
   const value=JSON.parse(json);
   if(!value || value.schemaVersion!==2 || typeof value.connected!=='boolean' || !Array.isArray(value.services)) throw new Error('Invalid snapshot');
-  if(!value.connected) return {connected:false, refreshing:false, status:null, waiting:null, services:emptyServices()};
+  if(!value.connected) return {connected:false, refreshing:false, status:null, waiting:null, nowDoing:null, services:emptyServices()};
   if(value.services.length!==3 || names.some(name=>value.services.filter(s=>s?.name===name).length!==1)) throw new Error('Invalid services');
-  return {connected:true, refreshing:value.refreshing===true, status:parseStatus(value.status), waiting:parseWaiting(value.waiting), services:names.map(name=> {
+  return {connected:true, refreshing:value.refreshing===true, status:parseStatus(value.status), waiting:parseWaiting(value.waiting), nowDoing:parseNowDoing(value.nowDoing), services:names.map(name=> {
     const s=value.services.find(s=>s.name===name);
     if(!Array.isArray(s.windows) || s.windows.length>4) throw new Error('Invalid windows');
     const seen=new Set();

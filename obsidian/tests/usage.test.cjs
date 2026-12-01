@@ -116,3 +116,20 @@ test('fresh readings without enough history explain collection rather than inven
   const v=presentService(parseSnapshot(JSON.stringify(payload())).services[1],true,now);
   assert.match(v.state,/学習中/);assert.doesNotMatch(v.state,/90%まで約/);
 });
+
+// The last いまやってること record the tray app adds for the Stream Deck key.
+const withNowDoing = nowDoing => JSON.stringify({ ...payload(), nowDoing });
+const RECORD = { time: '14:05', text: '見積の表を直している', at: '2026-12-01T05:05:00.0000000+00:00' };
+test('nowDoing passes a record, none, and nothing else', () => {
+  assert.deepEqual(parseSnapshot(withNowDoing(RECORD)).nowDoing, RECORD);
+  assert.equal(parseSnapshot(withNowDoing({ ...RECORD, text: 'a'.repeat(150) })).nowDoing.text.length, 100);
+  assert.deepEqual(parseSnapshot(withNowDoing({ none: true })).nowDoing, { none: true });
+  assert.equal(parseSnapshot(JSON.stringify(payload())).nowDoing, null);
+  assert.equal(parseSnapshot(JSON.stringify({ schemaVersion: 2, connected: false, services: [] })).nowDoing, null);
+});
+test('malformed nowDoing is null', () => {
+  for (const bad of [
+    { ...RECORD, time: '9:00' }, { ...RECORD, time: '24:00' }, { ...RECORD, time: '12:60' }, { ...RECORD, text: '' }, { ...RECORD, text: '   ' },
+    { ...RECORD, text: 5 }, { ...RECORD, at: 'later' }, { ...RECORD, at: null }, [RECORD], 'x', { none: 'true' }, {},
+  ]) assert.equal(parseSnapshot(withNowDoing(bad)).nowDoing, null, JSON.stringify(bad));
+});
