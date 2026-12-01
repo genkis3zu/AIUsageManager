@@ -70,6 +70,18 @@ function nowDoingView() {
   return { title: '', kind: 'nowdoing', message: '', caption: '', tone: 'muted', bars: [] };
 }
 
+const REMINDER_WORDS = { loading: '読み込み中', unset: 'キーの設定で命令と作業フォルダーを入れてください', empty: 'まだのことはありません' };
+// The リマインダー key: one item of the user's script with its mark, position and time, or why there is none.
+function reminderView(state) {
+  const base = { title: '', kind: 'reminder', message: '', caption: '', tone: 'muted', bars: [], head: '', time: '', icon: '', text: '' };
+  if (state.status === 'unset') return { ...base, text: REMINDER_WORDS.unset };
+  if (state.status === 'failed') return { ...base, text: state.reason || '' };
+  if (state.status !== 'ready' || !state.items) return { ...base, text: REMINDER_WORDS.loading };
+  if (state.items.length === 0) return { ...base, icon: '✅', text: REMINDER_WORDS.empty };
+  const index = Math.min(Math.max(0, state.index), state.items.length - 1), item = state.items[index];
+  return { ...base, tone: state.alert ? 'warning' : 'normal', head: (item.mark ? item.mark + ' ' : '') + (index + 1) + '/' + state.items.length, time: item.time || '', text: item.body };
+}
+
 const FONT = "'Segoe UI','Yu Gothic UI','Meiryo',sans-serif";
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const text = (x, y, value, size, fill, weight = 400, anchor = 'middle') =>
@@ -89,16 +101,26 @@ const fitWidth = (value, maxEm) => {
   for (const c of Array.from(value)) { if (widthEm(out + c) + 1 > maxEm) break; out += c; }
   return out + '…';
 };
-// At most two lines; the first ends after a space or 、, or before （, when one falls in its second half.
-function wrap(value, maxEm) {
-  if (widthEm(value) <= maxEm) return [value];
-  const chars = Array.from(value);
-  let cut = 0;
-  while (cut < chars.length && widthEm(chars.slice(0, cut + 1).join('')) <= maxEm) cut++;
-  const soft = Math.max(chars.lastIndexOf(' ', cut - 1) + 1, chars.lastIndexOf('、', cut - 1) + 1, chars.lastIndexOf('（', cut - 1));
-  const end = soft >= cut / 2 ? soft : cut;
-  return [chars.slice(0, end).join('').trimEnd(), fitWidth(chars.slice(end).join('').trimStart(), maxEm)];
+// At most `maxLines` lines; each line but the last ends after a space or 、, or before （, when one falls in its
+// second half. What does not fit on the last line is cut with …. Characters are whole code points, so a cut never
+// splits a surrogate pair.
+function wrapLines(value, maxEm, maxLines) {
+  const lines = [];
+  let rest = value;
+  while (rest && lines.length < maxLines - 1 && widthEm(rest) > maxEm) {
+    const chars = Array.from(rest);
+    let cut = 0;
+    while (cut < chars.length && widthEm(chars.slice(0, cut + 1).join('')) <= maxEm) cut++;
+    cut = Math.max(1, cut);
+    const soft = Math.max(chars.lastIndexOf(' ', cut - 1) + 1, chars.lastIndexOf('、', cut - 1) + 1, chars.lastIndexOf('（', cut - 1));
+    const end = soft >= cut / 2 ? soft : cut;
+    lines.push(chars.slice(0, end).join('').trimEnd());
+    rest = chars.slice(end).join('').trimStart();
+  }
+  if (rest) lines.push(fitWidth(rest, maxEm));
+  return lines;
 }
+const wrap = (value, maxEm) => wrapLines(value, maxEm, 2);
 function statusRows(view, palette) {
   const colors = { critical: palette.critical, warning: palette.warning, normal: palette.accent };
   const rows = view.rows.slice(0, 3), ys = rows.length <= 2 ? [58, 84] : [50, 72, 94];
@@ -123,6 +145,20 @@ function waitingBody(view, palette) {
     text(72, 56, fitWidth(view.top.service, 124 / 18), 18, palette.text, 700) +
     (view.top.place ? text(72, 78, fitWidth(view.top.place, 124 / 13), 13, palette.muted) : '') +
     text(72, 100, view.top.reason, 13, color, 700) + text(72, 128, time, size, color, 700);
+}
+// The リマインダー key: mark and position top left, the time top right, then up to three lines of text. An item whose
+// time came takes the warning colour and a frame.
+function reminderBody(view, palette) {
+  const alert = view.tone === 'warning';
+  const frame = alert ? `<rect x="2" y="2" width="140" height="140" rx="16" fill="none" stroke="${palette.warning}" stroke-width="4"/>` : '';
+  const head = view.head ? text(12, 24, view.head, 13, alert ? palette.warning : palette.muted, 700, 'start') : '';
+  const time = view.time ? text(132, 24, view.time, 13, alert ? palette.warning : palette.text, 700, 'end') : '';
+  const icon = view.icon ? text(72, 56, view.icon, 30, palette.text) : '';
+  const lines = view.text ? wrapLines(view.text, 120 / 15, 3) : [];
+  // Under the top line (or the icon) when there is one, otherwise centred on the key.
+  const first = view.head ? 60 : view.icon ? 94 : 77 - (lines.length - 1) * 12;
+  const color = view.tone === 'muted' ? palette.muted : palette.text;
+  return frame + head + time + icon + lines.map((line, i) => text(72, first + i * 24, line, 15, color, 700)).join('');
 }
 function statusBody(view, palette) {
   if (view.rows) return statusRows(view, palette);
@@ -198,6 +234,7 @@ function renderKey(view, settings) {
   let body;
   if (view.kind === 'status') body = statusBody(view, palette);
   else if (view.kind === 'waiting') body = waitingBody(view, palette);
+  else if (view.kind === 'reminder') body = reminderBody(view, palette);
   else if (view.kind === 'nowdoing') body = text(72, 62, '📝', 40, palette.text) + text(72, 98, 'いま', 18, palette.text, 700) + text(72, 124, 'やってること', 18, palette.text, 700);
   else if (view.kind !== 'usage') body = text(72, 86, view.message, view.message.length > 6 ? 14 : 18, view.kind === 'loading' ? palette.muted : palette.text, 700);
   else {
@@ -212,4 +249,4 @@ function renderKey(view, settings) {
     (view.title ? text(12, 21, view.title, 15, palette.text, 700, 'start') : '') + body + '</svg>';
 }
 
-module.exports = { keyView, statusView, waitingView, nowDoingView, renderKey, STATUS_TITLE, WAITING_TITLE };
+module.exports = { keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE };

@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { initialConnection, nextConnection } = require('../src/state');
 const { ACTIONS, STATUS_ACTION, PALETTES, STYLES, defaultSettings, normalizeKeySettings, nextStyle, nextPalette, paletteFor } = require('../src/settings');
-const { keyView, statusView, waitingView, renderKey } = require('../src/render');
+const { keyView, statusView, waitingView, reminderView, renderKey } = require('../src/render');
+const { parseList } = require('../src/reminder');
 
 const RECORDED = '2026-11-19T00:00:00.000Z', NOW = Date.parse(RECORDED) + 60000, LATER_RESET = '2026-11-21T00:00:00.000Z';
 const SHAPE = { '5時間': ['5h', '5h'], '週': ['週', 'week'] };
@@ -328,4 +329,41 @@ test('renderKey: text is XML-escaped', () => {
     const svg = renderKey(v, { ...defaultSettings('Codex'), style });
     assert.ok(svg.includes('&lt;b&gt;&amp;')); assert.ok(!svg.includes('<b>&'));
   }
+});
+
+// The リマインダー key.
+const GREEN = { palette: 'green' };
+const ready = (lines, index = 0, alert = false) => ({ status: 'ready', items: parseList(lines), index, reason: '', alert });
+const bodyLines = svg => [...svg.matchAll(/<text [^>]*font-size="15"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+test('a reminder item shows its mark, position, time and text', () => {
+  const svg = renderKey(reminderView(ready('08:00 🎯 打ち合わせの資料を作る\nb')), GREEN);
+  assert.ok(svg.includes('🎯 1/2') && svg.includes('08:00') && bodyLines(svg).join('').startsWith('打ち合わせ'));
+  const plain = renderKey(reminderView(ready('a\nb\nc', 2)), GREEN);
+  assert.ok(plain.includes('>3/3<') && !/[0-9]{2}:[0-9]{2}/.test(plain));
+});
+test('long reminder text wraps to three lines and ends with …', () => {
+  const lines = bodyLines(renderKey(reminderView(ready('あ'.repeat(40))), GREEN));
+  assert.equal(lines.length, 3); assert.ok(lines[2].endsWith('…'));
+  assert.equal(bodyLines(renderKey(reminderView(ready('短い')), GREEN)).length, 1);
+});
+test('a reminder item whose time came has the warning color and a frame', () => {
+  const on = renderKey(reminderView(ready('21:00 🌙 振り返り', 0, true)), GREEN), off = renderKey(reminderView(ready('21:00 🌙 振り返り')), GREEN);
+  assert.ok(on.includes('stroke="#f5c24c"')); assert.ok(!off.includes('#f5c24c'));
+  assert.equal(reminderView(ready('21:00 🌙 振り返り', 0, true)).tone, 'warning');
+});
+test('no items, a failure, no settings and loading say so on the reminder key', () => {
+  const empty = renderKey(reminderView({ status: 'ready', items: [], index: 0, reason: '', alert: false }), GREEN);
+  assert.ok(empty.includes('✅') && bodyLines(empty).join('') === 'まだのことはありません');
+  assert.ok(bodyLines(renderKey(reminderView({ status: 'failed', items: [], index: 0, reason: '今日の日誌がまだありません', alert: false }), GREEN)).join('').includes('今日の日誌がまだ'));
+  assert.ok(bodyLines(renderKey(reminderView({ status: 'unset', items: null, index: 0, reason: '', alert: false }), GREEN)).join('').startsWith('キーの設定で'));
+  assert.ok(renderKey(reminderView({ status: 'loading', items: null, index: 0, reason: '', alert: false }), GREEN).includes('読み込み中'));
+});
+test('reminder text is escaped', () => {
+  const svg = renderKey(reminderView(ready('a < b & "c"')), GREEN);
+  assert.ok(svg.includes('a &lt; b &amp; &quot;c&quot;'));
+});
+test('cutting a long reminder text never splits an emoji', () => {
+  const svg = renderKey(reminderView(ready('🎯'.repeat(40) + ' x')), GREEN);
+  assert.doesNotMatch(svg, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  assert.doesNotMatch(svg, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
 });
