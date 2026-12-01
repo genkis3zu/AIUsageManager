@@ -19,6 +19,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -TestsOnly
 
 `-OutputDirectory` を指定した場合、診断ツールなども指定先に生成されます。出力先はGitの対象外である `build/` 配下を使ってください。
 
+Git の worktree（`.git` がファイルになっている作業フォルダー）で `-OutputDirectory` を指定しないときは、本体の作業フォルダーの `build\worktrees\<worktree のフォルダー名>` に出力します。ビルドしたてのテスト用の実行ファイルをウイルス対策ソフトが止める場合に、除外を本体の `build` フォルダー1つにまとめられるようにするためです。
+
 ## 見た目の確認
 
 ```powershell

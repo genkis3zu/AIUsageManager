@@ -2,7 +2,21 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root $OutputDirectory
+# In a linked git worktree (where .git is a file), the build goes under the main checkout's build folder, as
+# build\worktrees\<worktree folder>, so one antivirus exclusion for that build folder covers every worktree.
+# An -OutputDirectory given on the command line is used as it is.
+$gitFile = Join-Path $root '.git'
+if (-not $PSBoundParameters.ContainsKey('OutputDirectory') -and (Test-Path -LiteralPath $gitFile -PathType Leaf)) {
+    $gitLine = Get-Content -LiteralPath $gitFile -TotalCount 1
+    if ($gitLine -match '^gitdir:\s*(.+)$') {
+        $mainRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($Matches[1].Trim()))))
+        if (Test-Path -LiteralPath (Join-Path $mainRoot '.git') -PathType Container) { $out = Join-Path $mainRoot ('build\worktrees\' + (Split-Path -Leaf $root)) }
+    }
+}
 New-Item -ItemType Directory -Force -Path $out | Out-Null
+# Tests that read files of this repository (tests\data) find it here, wherever the test programs are built.
+$env:AIUSAGEMANAGER_REPO_ROOT = $root
+Write-Output "Build folder: $out"
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 $refs = @('/r:System.dll','/r:System.Core.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.Net.Http.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll')

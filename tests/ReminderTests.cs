@@ -10,9 +10,12 @@ using AIUsageManager;
 
 internal static partial class Tests
 {
-    // A file in this repository, found by going up from the folder Tests.exe runs in (build\ or build\widget-core\).
+    // A file in this repository: from AIUSAGEMANAGER_REPO_ROOT, which build.ps1 sets (a worktree's tests are built under
+    // the main checkout's build folder), otherwise by going up from the folder Tests.exe runs in (build\ or build\widget-core\).
     static string RepoFile(string relative)
     {
+        string repo = Environment.GetEnvironmentVariable("AIUSAGEMANAGER_REPO_ROOT");
+        if (!string.IsNullOrEmpty(repo) && File.Exists(Path.Combine(repo, relative))) return Path.Combine(repo, relative);
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         while (!string.IsNullOrEmpty(dir))
         {
