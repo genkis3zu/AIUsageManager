@@ -140,7 +140,7 @@ internal static partial class Tests
             using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Assert(NowDoingNote.Write(at("held.md"), opened, "x", backup, waits.Add) == NowDoingFailure.Busy);
             Assert(waits.Count == 2 && waits[0] == 300 && waits[1] == 300 && File.ReadAllText(held) == note);
-            Assert(NowDoingNote.Message(NowDoingFailure.Busy, null) == "日誌が使用中です。もう一度 Enter を押してください");
+            Assert(NowDoingNote.Message(NowDoingFailure.Busy, null) == "日誌が使用中です。もう一度書いてください");
         });
         Check("Opening the window finds the page, says why it cannot be written, and reads today's records without changing the file", () => {
             NowDoingView view = NowDoingNote.Look(new NowDoingSettings(), opened);

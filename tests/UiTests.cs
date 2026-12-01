@@ -220,7 +220,7 @@ internal static class UiTests
             Assert(Field<TextBox>(form,"input").MaxLength==32767&&Field<TextBox>(form,"input").Multiline,"The いまやってること box takes several lines and long texts (the limits are checked on Enter and Ctrl+Enter)");
             SaveNowDoing(form,"now-doing-light.png");
             form.Input="  見積の表\tを直している ";form.Submit();
-            Assert(form.Visible&&form.Input=="  見積の表\tを直している "&&form.Status=="日誌が使用中です。もう一度 Enter を押してください"&&form.StatusIsFailure,"A failed write keeps the window and the text, and shows the reason in red");
+            Assert(form.Visible&&form.Input=="  見積の表\tを直している "&&form.Status=="日誌が使用中です。もう一度書いてください"&&form.StatusIsFailure,"A failed write keeps the window and the text, and shows the reason in red");
             form.Submit();
             Assert(!form.Visible&&written.Count==2&&written[0]=="見積の表 を直している"&&written[1]==written[0],"Enter again writes the cleaned text and closes the window");
         }
@@ -260,30 +260,57 @@ internal static class UiTests
         using(var form=new NowDoingForm(opened,view,text=>{written.Add(text);return NowDoingFailure.None;},f=>"",ThemePalette.Light,text=>{sent.Add(text);return true;}))
         {
             form.Show();Application.DoEvents();
-            Assert(form.Status=="Enter で日誌へ ／ Ctrl+Enter で Claudian へも ／ Shift+Enter で改行","With Claudian on, the window says Ctrl+Enter also sends to Claudian");
+            Assert(form.Status=="Enter で Claudian へ（日誌にも） ／ Ctrl+Enter で日誌だけ ／ Shift+Enter で改行","With Claudian on, the window says Enter sends to Claudian and Ctrl+Enter only writes");
             SaveNowDoing(form,"now-doing-claudian-light.png");
-            form.Input="見積";key.Invoke(form,new object[]{new Message(),Keys.Control|Keys.Enter});
-            Assert(!form.Visible&&written.Count==3&&written[2]=="見積"&&sent.Count==1&&sent[0]=="見積","Ctrl+Enter writes the line to the diary, then hands it to Claudian and closes");
+            form.Input="見積";key.Invoke(form,new object[]{new Message(),Keys.Enter});
+            Assert(!form.Visible&&written.Count==3&&written[2]=="見積"&&sent.Count==1&&sent[0]=="見積","Enter writes the line to the diary, then hands it to Claudian and closes");
         }
         using(var form=new NowDoingForm(opened,view,text=>{written.Add(text);return NowDoingFailure.None;},f=>"",ThemePalette.Light,text=>{sent.Add(text);return true;}))
         {
-            form.Show();Application.DoEvents();form.Input="日誌だけ";key.Invoke(form,new object[]{new Message(),Keys.Enter});
-            Assert(!form.Visible&&written.Count==4&&sent.Count==1,"Enter alone does not send to Claudian");
+            form.Show();Application.DoEvents();form.Input="日誌だけ";key.Invoke(form,new object[]{new Message(),Keys.Control|Keys.Enter});
+            Assert(!form.Visible&&written.Count==4&&sent.Count==1,"Ctrl+Enter only writes to the diary and does not send to Claudian");
         }
         using(var form=new NowDoingForm(opened,view,text=>{written.Add(text);return NowDoingFailure.None;},f=>"",ThemePalette.Light,text=>{sent.Add(text);return false;}))
         {
-            form.Show();Application.DoEvents();form.Input="送れない";key.Invoke(form,new object[]{new Message(),Keys.Control|Keys.Enter});
+            form.Show();Application.DoEvents();form.Input="送れない";key.Invoke(form,new object[]{new Message(),Keys.Enter});
             Assert(form.Visible&&form.Input==""&&form.StatusIsFailure&&form.Status==NowDoingForm.ClaudianFailed&&written.Count==5&&sent.Count==2,"When Claudian cannot be reached the line stays written once, the box is emptied and the window says so");
         }
         using(var form=new NowDoingForm(opened,view,text=>{written.Add(text);return NowDoingFailure.Busy;},f=>"busy",ThemePalette.Light,text=>{sent.Add(text);return true;}))
         {
-            form.Show();Application.DoEvents();form.Input="書けない";key.Invoke(form,new object[]{new Message(),Keys.Control|Keys.Enter});
+            form.Show();Application.DoEvents();form.Input="書けない";key.Invoke(form,new object[]{new Message(),Keys.Enter});
             Assert(form.Visible&&form.Input=="書けない"&&sent.Count==2,"Nothing goes to Claudian when the diary cannot be written");
         }
         using(var form=new NowDoingForm(opened,view,text=>{written.Add(text);return NowDoingFailure.None;},f=>"",ThemePalette.Light))
         {
             form.Show();Application.DoEvents();form.Input="y";key.Invoke(form,new object[]{new Message(),Keys.Control|Keys.Enter});
             Assert(!form.Visible&&written[written.Count-1]=="y"&&sent.Count==2,"Without the setting Ctrl+Enter only writes to the diary");
+        }
+        var modes=new List<string>();
+        Func<string,string,Task<NowDoingScriptResult>> mode=(m,x)=>{modes.Add(m);return Result(true,"");};
+        using(var form=new NowDoingForm(opened,view,Actions(written,sent,mode),ThemePalette.Light))
+        {
+            form.Show();Application.DoEvents();int before=sent.Count;
+            form.Input="送る文";form.Press(Keys.Enter);Pump(()=>!form.Visible);
+            Assert(sent.Count==before+1&&modes[modes.Count-1]=="send","With Claudian on, Enter sends with the after script's send mode");
+        }
+        using(var form=new NowDoingForm(opened,view,Actions(written,sent,mode),ThemePalette.Light))
+        {
+            form.Show();Application.DoEvents();int before=sent.Count;
+            form.Input="書くだけ";form.Press(Keys.Control|Keys.Enter);Pump(()=>!form.Visible);
+            Assert(sent.Count==before&&modes[modes.Count-1]=="record","With Claudian on, Ctrl+Enter only writes, with the record mode");
+        }
+        var withButtons=Actions(written,sent);withButtons.Buttons=Buttons("⏱️ 作業|text:⏱️ ","🚶 散歩|record:🚶 散歩 ✅");
+        using(var form=new NowDoingForm(opened,view,withButtons,ThemePalette.Light))
+        {
+            form.Show();Application.DoEvents();int before=sent.Count;
+            form.PressButton(1);form.Input=form.Input+"25";form.Press(Keys.Enter);
+            Assert(sent.Count==before+1&&sent[sent.Count-1]=="⏱️ 25","A text button's line is sent with Enter too");
+        }
+        using(var form=new NowDoingForm(opened,view,withButtons,ThemePalette.Light))
+        {
+            form.Show();Application.DoEvents();int before=sent.Count;
+            form.PressButton(2);
+            Assert(sent.Count==before&&written[written.Count-1]=="🚶 散歩 ✅","A record button only writes, also with Claudian on");
         }
     }
     // The window's actions for the tests: writing records the line, sending (when given) records the text.
@@ -331,12 +358,12 @@ internal static class UiTests
         using(var form=new NowDoingForm(opened,view,Actions(written,sent),ThemePalette.Light))
         {
             form.Show();Application.DoEvents();
-            form.Input=new string('あ',201);form.Press(Keys.Enter);
-            Assert(form.Visible&&form.Status==NowDoingForm.TooLongToRecord&&form.StatusIsFailure&&form.Input.Length==201&&written.Count==1,"More than 200 characters is not written with Enter, and the text stays");
-            form.Input=new string('a',4001);form.Press(Keys.Control|Keys.Enter);
+            form.Input=new string('あ',201);form.Press(Keys.Control|Keys.Enter);
+            Assert(form.Visible&&form.Status==NowDoingForm.TooLongToRecord&&form.StatusIsFailure&&form.Input.Length==201&&written.Count==1,"More than 200 characters is not written with Ctrl+Enter, and the text stays");
+            form.Input=new string('a',4001);form.Press(Keys.Enter);
             Assert(form.Visible&&form.Status==NowDoingForm.TooLongToSend&&form.StatusIsFailure&&written.Count==1&&sent.Count==0,"More than 4000 characters is neither written nor sent");
-            form.Input="一行目\r\n二行目\r\n三行目";form.Press(Keys.Control|Keys.Enter);
-            Assert(!form.Visible&&written[1]=="一行目（Claudian へ・3行）"&&sent.Count==1&&sent[0]=="一行目\n二行目\n三行目","Ctrl+Enter writes the first line and sends the whole text");
+            form.Input="一行目\r\n二行目\r\n三行目";form.Press(Keys.Enter);
+            Assert(!form.Visible&&written[1]=="一行目（Claudian へ・3行）"&&sent.Count==1&&sent[0]=="一行目\n二行目\n三行目","Enter writes the first line and sends the whole text");
         }
         using(var form=new NowDoingForm(opened,view,Actions(written,null),ThemePalette.Light))
         {
@@ -362,22 +389,22 @@ internal static class UiTests
         using(var form=new NowDoingForm(opened,view,Actions(written,sent,(mode,text)=>{calls.Add(mode+"|"+text);return pending.Task;}),ThemePalette.Light))
         {
             form.Show();Application.DoEvents();
-            form.Input="質問です\r\n続き";form.Press(Keys.Control|Keys.Enter);
-            Assert(form.Busy&&form.Status==NowDoingForm.Working&&sent.Count==1&&calls[1]=="send|質問です\n続き"&&written[3]=="質問です（Claudian へ・2行）","Ctrl+Enter runs the after script with send and the whole text, and waits for it");
+            form.Input="質問です\r\n続き";form.Press(Keys.Enter);
+            Assert(form.Busy&&form.Status==NowDoingForm.Working&&sent.Count==1&&calls[1]=="send|質問です\n続き"&&written[3]=="質問です（Claudian へ・2行）","Enter runs the after script with send and the whole text, and waits for it");
             form.Press(Keys.Escape);form.Press(Keys.Enter);Application.DoEvents();
             Assert(form.Visible&&written.Count==4,"While the after script runs the window takes no keys");
             pending.SetResult(new NowDoingScriptResult{Ok=true,Output=""});
-            Assert(Pump(()=>!form.Visible)&&sent.Count==2&&sent[1]=="質問です\n続き","Ctrl+Enter sends to Claudian after the after script ends, then closes");
+            Assert(Pump(()=>!form.Visible)&&sent.Count==2&&sent[1]=="質問です\n続き","Enter sends to Claudian after the after script ends, then closes");
         }
         Func<string,string,Task<NowDoingScriptResult>> fails=(mode,text)=>{calls.Add(mode+"|"+text);return Result(false,"","見出しが見つかりません");};
         using(var form=new NowDoingForm(opened,view,Actions(written,sent,fails),ThemePalette.Light))
         {
             form.Show();Application.DoEvents();
-            form.Input="🚶 散歩";form.Press(Keys.Enter);
+            form.Input="🚶 散歩";form.Press(Keys.Control|Keys.Enter);
             Assert(form.Visible&&form.Status=="日誌には書きました。そのあとの処理に失敗しました: 見出しが見つかりません"&&form.StatusIsFailure&&form.Input==""&&written.Count==5&&!form.Busy,"A failed after script keeps the window, empties the box and says the diary was written");
             SaveNowDoing(form,"now-doing-after-failed-light.png");
-            form.Input="送る";form.Press(Keys.Control|Keys.Enter);
-            Assert(form.Visible&&sent.Count==3&&sent[2]=="送る"&&form.StatusIsFailure,"Ctrl+Enter still sends when the after script fails");
+            form.Input="送る";form.Press(Keys.Enter);
+            Assert(form.Visible&&sent.Count==3&&sent[2]=="送る"&&form.StatusIsFailure,"Enter still sends when the after script fails");
             // The window stays in front of Obsidian, so it must say the text did go to Claudian.
             Assert(form.Status=="日誌に書き、Claudian に送りました。そのあとの処理に失敗しました: 見出しが見つかりません","When the after script fails after sending, the window says the text was sent to Claudian");
             SaveNowDoing(form,"now-doing-sent-after-failed-light.png");

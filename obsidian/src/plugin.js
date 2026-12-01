@@ -19,7 +19,7 @@ class UsagePlugin extends Plugin {
     this.addCommand({id:'toggle-size',name:'表示サイズを切り替え',callback:()=>this.setMode(this.settings.mode==='compact'?'standard':'compact')});
     this.addCommand({id:'refresh',name:'使用量を更新',callback:()=>this.command('--refresh')});
     this.addCommand({id:'open',name:'アプリで詳細を開く',callback:()=>this.command('--show')});
-    // The いまやってること window (Ctrl+Enter) hands its line to Claudian through this address.
+    // The いまやってること window (Enter) hands its line to Claudian through this address.
     this.registerObsidianProtocolHandler(claudian.ACTION,params=>this.sendToClaudian(params));
     for(const event of ['layout-change','active-leaf-change','file-open'])this.registerEvent(this.app.workspace.on(event,()=>this.reconcile()));
     this.app.workspace.onLayoutReady(()=>{if(!this.closed){this.reconcile();this.poll();}});

@@ -133,7 +133,7 @@ namespace AIUsageManager
                 case NowDoingFailure.NoNote: return "今日の日誌がまだありません";
                 case NowDoingFailure.NoHeading: return "「" + (settings == null ? NowDoingSettings.DefaultHeading : settings.Heading) + "」が見つかりません";
                 case NowDoingFailure.BadEncoding: return "日誌の文字コードを読めません";
-                case NowDoingFailure.Busy: return "日誌が使用中です。もう一度 Enter を押してください";
+                case NowDoingFailure.Busy: return "日誌が使用中です。もう一度書いてください";
                 case NowDoingFailure.NoBackup: return "書く前の控えを残せないため、書きませんでした";
                 case NowDoingFailure.WriteFailed: return "書き込みが途中で失敗しました。日誌を確かめてください（書く前の中身は now-doing-last.md）";
                 default: return "";

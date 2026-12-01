@@ -1,5 +1,5 @@
 'use strict';
-// Hands a line from the いまやってること window (Ctrl+Enter) to Claudian's chat.
+// Hands a line from the いまやってること window (Enter) to Claudian's chat.
 // The window leaves the text in %LOCALAPPDATA%\AIUsageManager\claudian-message.json with a one-time token and opens
 // obsidian://ai-usage-manager-claudian?token=…. Only a request that carries that token sends anything, so a link on
 // a web page or in a note cannot make Claudian run a prompt.

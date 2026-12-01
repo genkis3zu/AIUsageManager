@@ -17,7 +17,7 @@ namespace AIUsageManager
         // Writes one line to the 日中ログ (with 📝).
         public Func<string, NowDoingFailure> Write;
         public Func<NowDoingFailure, string> Describe;
-        // Hands a text to Claudian (Ctrl+Enter); null when now_doing_claudian is not on.
+        // Hands a text to Claudian (Enter when it is on); null when now_doing_claudian is not on.
         public Func<string, bool> Send;
         // The after script (now_doing_after): (mode "record" or "send", text). Null when it is not set.
         public Func<string, string, Task<NowDoingScriptResult>> After;
@@ -62,19 +62,19 @@ namespace AIUsageManager
     }
 
     // The いまやってること window. It shows the diary page the record goes to and today's 📝 records, and takes text:
-    // Enter writes it to that page as one line, Ctrl+Enter also hands it to Claudian, and Esc closes without writing.
+    // Enter writes it to that page (and, with Claudian on, hands it to Claudian; Ctrl+Enter then only writes), and Esc closes without writing.
     // After writing it can run the user's after script. It reads only that diary and what is typed.
     internal sealed class NowDoingForm : Form
     {
         public const int MaxShown = 6, MaxInputLines = 6;
         public const string RecordHint = "Enter で日誌へ ／ Shift+Enter で改行 ／ Esc でやめる";
-        public const string ClaudianHint = "Enter で日誌へ ／ Ctrl+Enter で Claudian へも ／ Shift+Enter で改行";
+        public const string ClaudianHint = "Enter で Claudian へ（日誌にも） ／ Ctrl+Enter で日誌だけ ／ Shift+Enter で改行";
         public const string ClaudianFailed = "日誌には書きました。Claudian には送れませんでした（Obsidian を開けません）";
         public const string TooLongToRecord = "日誌に書けるのは200文字までです";
         public const string TooLongToSend = "4000文字までです";
         public const string Working = "日誌に書きました。そのあとの処理をしています…";
         public static string AfterFailed(string reason) { return "日誌には書きました。そのあとの処理に失敗しました: " + reason; }
-        // Ctrl+Enter: the window stays in front of Obsidian, so it says the text did go to Claudian.
+        // Sent to Claudian: the window stays in front of Obsidian, so it says the text did go to Claudian.
         public static string SentAfterFailed(string reason) { return "日誌に書き、Claudian に送りました。そのあとの処理に失敗しました: " + reason; }
         public const string CopyWorking = "命令を実行しています…";
         public const string Copied = "クリップボードに入れました";
@@ -110,7 +110,7 @@ namespace AIUsageManager
         bool statusIsFailure, statusIsHint, busy;
         public NowDoingFailure LastFailure { get; private set; }
 
-        // `send` hands a written line to Claudian (Ctrl+Enter); null when now_doing_claudian is not on.
+        // `send` hands a written line to Claudian (Enter); null when now_doing_claudian is not on.
         public NowDoingForm(DateTime openedAt, NowDoingView view, Func<string, NowDoingFailure> write, Func<NowDoingFailure, string> describe, ThemePalette palette, Func<string, bool> send = null)
             : this(openedAt, view, new NowDoingActions { Write = write, Describe = describe, Send = send }, palette) { }
 
@@ -430,10 +430,11 @@ namespace AIUsageManager
         {
             // While the IME is composing, Enter and Esc go to the IME (they arrive as ProcessKey) and never get here.
             if (keyData == Keys.Escape) { if (!busy) Close(); return true; }
-            if (keyData == Keys.Enter) { Submit(false); return true; }
+            // With sending to Claudian on, Enter sends (and writes the first line) and Ctrl+Enter only writes; without it,
+            // both only write.
+            if (keyData == Keys.Enter) { Submit(actions.Send != null); return true; }
             if (keyData == (Keys.Shift | Keys.Enter)) { if (!busy) input.Paste("\r\n"); return true; }
-            // Ctrl+Enter is a plain Enter when sending to Claudian is not on.
-            if (keyData == (Keys.Control | Keys.Enter)) { Submit(actions.Send != null); return true; }
+            if (keyData == (Keys.Control | Keys.Enter)) { Submit(false); return true; }
             // A multi-line edit box does not select everything with Ctrl+A by itself.
             if (keyData == (Keys.Control | Keys.A)) { input.SelectAll(); return true; }
             // Alt+1 … Alt+9 press button 1 … 9.
@@ -508,7 +509,7 @@ namespace AIUsageManager
             Finish(mode, text, sendText);
         }
 
-        // After the line is in the diary: the after script, then (Ctrl+Enter) Claudian, even when the script failed.
+        // After the line is in the diary: the after script, then (when sending) Claudian, even when the script failed.
         async void Finish(string mode, string text, string sendText)
         {
             NowDoingScriptResult result = null;
