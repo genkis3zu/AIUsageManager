@@ -352,6 +352,28 @@ internal static partial class Tests
             File.WriteAllBytes(ini, sjis);
             Assert(!new ThemeSettings(ini).Save(ThemeMode.Dark) && Convert.ToBase64String(File.ReadAllBytes(ini)) == Convert.ToBase64String(sjis));
         });
+        Check("A time in full-width digits is an ordinary line: a record still goes in, and it is not one of today's records", () => {
+            // [１４:０５] as typed with the Japanese IME. Only half-width HH:MM starts a record.
+            string wide = Lines("## 📝 日中ログ", "", "[09:00]", "📝 朝", "", "[１４:０５]", "📝 全角の時刻", "", "[15:00]", "📝 午後", "", "## 次");
+            Assert(AddAt(wide, 14, 30, "x", new NowDoingSettings()) == wide.Replace("[15:00]\n", "[14:30]\n📝 x\n\n[15:00]\n"));
+            // The full-width line is not a later record, so 10:00 also goes before [15:00].
+            Assert(AddAt(wide, 10, 0, "x", new NowDoingSettings()) == wide.Replace("[15:00]\n", "[10:00]\n📝 x\n\n[15:00]\n"));
+            Assert(AddAt(wide, 16, 0, "x", new NowDoingSettings()) == wide.Replace("午後\n\n## 次", "午後\n\n[16:00]\n📝 x\n\n## 次"));
+            NowDoingFailure failure;
+            Assert(Shown(NowDoingNote.Records(wide, new NowDoingSettings(), out failure)) == "09:00 朝|15:00 午後|" && failure == NowDoingFailure.None);
+            Assert(Shown(NowDoingNote.Records(Lines("## 📝 日中ログ", "[１４:０５] 📝 一行の記録"), new NowDoingSettings(), out failure)) == "");
+            // Written to the file, every other byte stays as it was.
+            string real = Path.Combine(dir, "2026-11-24.md");
+            File.WriteAllText(real, wide, new UTF8Encoding(false));
+            Assert(NowDoingNote.Write(new NowDoingSettings { Note = Path.Combine(dir, "{yyyy-MM-dd}.md") }, opened, "見積", backup) == NowDoingFailure.None);
+            Assert(File.ReadAllText(real, Encoding.UTF8) == wide.Replace("[15:00]\n", "[10:40]\n📝 見積\n\n[15:00]\n"));
+        });
+        Check("A time outside 00:00 to 23:59 is an ordinary line", () => {
+            string late = Lines("## 📝 日中ログ", "", "[09:00]", "📝 朝", "", "[24:00]", "📝 二十四時", "", "[12:60]", "📝 六十分", "", "## 次");
+            Assert(AddAt(late, 10, 0, "x", new NowDoingSettings()) == late.Replace("六十分\n\n## 次", "六十分\n\n[10:00]\n📝 x\n\n## 次"));
+            NowDoingFailure failure;
+            Assert(Shown(NowDoingNote.Records(late, new NowDoingSettings(), out failure)) == "09:00 朝|");
+        });
         try { Directory.Delete(dir, true); } catch (IOException) { }
     }
 }
