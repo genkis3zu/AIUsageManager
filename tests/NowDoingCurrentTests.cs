@@ -35,6 +35,14 @@ internal static partial class Tests
             NowDoingLast missing = NowDoingCurrent.Read(settings, new DateTime(2026, 12, 2, 8, 0, 0), null);
             Assert(missing != null && missing.None && missing.Day == new DateTime(2026, 12, 2));
         });
+        Check("A record with full-width digits in its time is skipped, never thrown on", () => {
+            diary("[09:00]\n📝 朝\n\n[１４:０５]\n📝 全角の時刻\n");
+            NowDoingLast last = NowDoingCurrent.Read(settings, now, null);
+            Assert(last != null && !last.None && last.Time == "09:00" && last.Text == "朝");
+            diary("[２３:００]\n📝 全角だけ\n");
+            NowDoingLast only = NowDoingCurrent.Read(settings, now, null);
+            Assert(only != null && only.None);
+        });
         Check("Without now_doing_note nothing is shown", () => Assert(NowDoingCurrent.Read(NowDoingSettings.Parse(""), now, null) == null));
         Check("A busy diary keeps today's previous result, not yesterday's", () => {
             diary("[09:00]\n📝 朝\n");
