@@ -447,6 +447,89 @@ internal static class UiTests
             SaveNowDoing(form,"now-doing-button-problem-dark.png");
         }
     }
+    // The まだのこと window with actions that only record what they were asked to do.
+    static ReminderListing ReminderLines(DateTime day,string output)
+    {
+        return new ReminderListing{Date=day,Note=@"C:\Notes\2026年_日誌\2026-12-01 - 日誌.md",Result=new NowDoingScriptResult{Ok=true,Output=output},Items=ReminderList.Parse(output)};
+    }
+    static bool Draws(Form form)
+    {
+        try{using(var image=new Bitmap(form.Width,form.Height))form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));return true;}
+        catch(ArgumentException){return false;}
+    }
+    static void Wait(int ms) { var until=DateTime.UtcNow.AddMilliseconds(ms);while(DateTime.UtcNow<until){Application.DoEvents();Thread.Sleep(5);} }
+    static void CheckReminderWindow()
+    {
+        var day=new DateTime(2026,12,1,13,20,0);var clock=day;
+        int lists=0;var started=new List<string>();var done=new List<string>();
+        string three="08:00 🎯 打ち合わせの資料を作る\n⚠️ 傘を持って出る\n21:00 🌙 振り返り";
+        Func<string,ReminderActions> make=output=>new ReminderActions{
+            List=token=>{lists++;return Task.FromResult(ReminderLines(day,output));},
+            Start=text=>{started.Add(text);return NowDoingFailure.None;},
+            Done=(note,line)=>{done.Add(note+"|"+line);return Result(true,"✅ 済みにしました\n2行目");},
+            Describe=f=>NowDoingNote.Message(f,null),OpenNote=note=>true,Now=()=>clock};
+        using(var form=new ReminderForm(make(three),ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.Items.Count==3);
+            Assert(form.Items.Select(i=>i.Line).SequenceEqual(three.Split('\n'))&&form.StartButtons.Count==3&&form.DoneButtons.Count==3,"The まだのこと window shows each item with 着手 and 済み");
+            Assert(!form.TopMost,"The まだのこと window does not stay on top");
+            SaveNowDoing(form,"reminder-light.png");
+            int before=lists;
+            form.StartButtons[0].PerformClick();Pump(()=>lists>before);
+            Assert(started.SequenceEqual(new[]{"🎯 打ち合わせの資料を作る"})&&form.Status==ReminderForm.Written&&lists==before+1,"着手 writes the item's text without its time and reads the list again");
+            form.Refresh();Application.DoEvents();
+            Assert(Draws(form),"The まだのこと window can still be drawn after its list is read again");
+            before=lists;
+            form.DoneButtons[1].PerformClick();Pump(()=>lists>before);
+            Assert(done.SequenceEqual(new[]{@"C:\Notes\2026年_日誌\2026-12-01 - 日誌.md|⚠️ 傘を持って出る"})&&form.Status=="✅ 済みにしました"&&!form.StatusIsFailure,"済み runs the 済み script with the diary and the printed line, shows its first line and reads the list again");
+        }
+        var pending=new TaskCompletionSource<NowDoingScriptResult>();
+        var slow=make(three);slow.Done=(note,line)=>{done.Add(line);return pending.Task;};slow.RefreshMs=50;
+        using(var form=new ReminderForm(slow,ThemePalette.Dark))
+        {
+            form.Show();Pump(()=>form.Items.Count==3);
+            done.Clear();int before=lists;
+            form.DoneButtons[2].PerformClick();Application.DoEvents();
+            Assert(form.Busy&&form.StartButtons.Concat(form.DoneButtons).All(b=>!b.Enabled),"While 済み runs, no 着手 or 済み can be pressed");
+            form.DoneButtons[2].PerformClick();form.Close();Wait(300);
+            Assert(done.Count==1&&form.Visible&&lists==before,"済み runs once, the window cannot be closed and the list is not read again meanwhile");
+            pending.SetResult(new NowDoingScriptResult{Ok=true,Output="✅ 振り返り"});
+            Pump(()=>lists>before);
+            Assert(!form.Busy&&form.Status=="✅ 振り返り"&&form.StartButtons.All(b=>b.Enabled),"After 済み the buttons work again and the list is read");
+            Assert(Pump(()=>lists>before+1),"The list is read again every RefreshMs while the window is open");
+            SaveNowDoing(form,"reminder-dark.png");
+        }
+        var failing=make(three);failing.Done=(note,line)=>Result(false,"","日誌の中に見つかりません");
+        using(var form=new ReminderForm(failing,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.Items.Count==3);int before=lists;
+            form.DoneButtons[0].PerformClick();Pump(()=>form.StatusIsFailure);
+            Assert(form.Status=="日誌の中に見つかりません"&&lists==before&&!form.Busy,"A failed 済み shows its reason and keeps the list as it was");
+        }
+        var noDone=make(three);noDone.Done=null;
+        using(var form=new ReminderForm(noDone,ThemePalette.Light)){form.Show();Pump(()=>form.Items.Count==3);Assert(form.DoneButtons.Count==0&&form.StartButtons.Count==3,"Without now_doing_done there is no 済み");}
+        var broken=make(three);broken.List=token=>Task.FromResult(new ReminderListing{Date=day,Note="x.md",Result=new NowDoingScriptResult{Reason="時間切れ（3秒）"}});
+        using(var form=new ReminderForm(broken,ThemePalette.Light)){form.Show();Pump(()=>form.Status!="");Assert(form.Items.Count==0&&form.Status=="時間切れ（3秒）"&&form.StatusIsFailure,"A failed reminder script shows its reason instead of the list");}
+        var missing=make(three);missing.List=token=>Task.FromResult(new ReminderListing{Date=day,Note="x.md",Failure=NowDoingFailure.NoNote});
+        using(var form=new ReminderForm(missing,ThemePalette.Light)){form.Show();Pump(()=>form.Status!="");Assert(form.Items.Count==0&&form.Status==NowDoingNote.Message(NowDoingFailure.NoNote,null),"A missing diary is said in the window");}
+        using(var form=new ReminderForm(make(""),ThemePalette.Light)){form.Show();Pump(()=>form.Status!="");Assert(form.Items.Count==0&&form.Status==ReminderForm.NoItems&&!form.StatusIsFailure,"No items says まだのことはありません");}
+        using(var form=new ReminderForm(new ReminderActions{Problem=ReminderNote.MissingList,Describe=f=>"",Now=()=>day},ThemePalette.Light)){form.Show();Application.DoEvents();Assert(form.Status==ReminderNote.MissingList&&form.Items.Count==0,"Without now_doing_reminder the window says so");}
+        var later=make(three);
+        using(var form=new ReminderForm(later,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.Items.Count==3);started.Clear();int before=lists;
+            clock=day.AddDays(1);
+            form.StartButtons[0].PerformClick();Pump(()=>lists>before);
+            Assert(started.Count==0&&form.Status==ReminderForm.DateChanged,"After midnight 着手 writes nothing and the list is read again");
+            clock=day;
+        }
+        string twenty=string.Join("\n",Enumerable.Range(1,20).Select(i=>"項目 "+i));
+        using(var form=new ReminderForm(make(twenty),ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.Items.Count==20);
+            Assert(form.StartButtons.Count==20&&form.Height<=Screen.FromControl(form).WorkingArea.Height,"Twenty items fit the screen and scroll");
+        }
+    }
     static void CheckNowDoingTodo()
     {
         var opened=new DateTime(2026,11,24,11,5,0);var view=TodayView();var written=new List<string>();
@@ -505,6 +588,8 @@ internal static class UiTests
     static int Main()
     {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        // An error inside a window's message handling fails the run instead of waiting on Windows' error dialog.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         // DoEvents is not a persistent Application.Run loop. Keep a UI context installed
         // so worker continuations return to this test's UI thread, including while hidden.
         WindowsFormsSynchronizationContext.AutoInstall=false;
@@ -518,6 +603,7 @@ internal static class UiTests
             CheckNowDoingInput();
             CheckNowDoingButtons();
             CheckNowDoingTodo();
+            CheckReminderWindow();
             CheckHotkeyAndDrag();
             using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset))
             using(var refreshSignal=new EventWaitHandle(false,EventResetMode.AutoReset))

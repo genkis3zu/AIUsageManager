@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using AIUsageManager;
 
@@ -47,6 +49,46 @@ internal static partial class Tests
             var item = new ReminderItem { Line = "08:00 x", Time = "08:00", Text = "x" };
             Assert(!ReminderList.IsDue(item, new DateTime(2026, 12, 1, 7, 59, 59)) && ReminderList.IsDue(item, new DateTime(2026, 12, 1, 8, 0, 0)));
             Assert(!ReminderList.IsDue(new ReminderItem { Line = "x", Text = "x" }, new DateTime(2026, 12, 1, 23, 0, 0)));
+        });
+        RunReminderActionTests();
+    }
+
+    // The まだのこと window's actions with real files: this test program stands in for the scripts and prints the
+    // arguments it was given (`--child args`, see NowDoingActionTests).
+    static void RunReminderActionTests()
+    {
+        string self = Assembly.GetExecutingAssembly().Location;
+        string temp = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reminder-action-test");
+        Directory.CreateDirectory(temp);
+        string note = Path.Combine(temp, "2026-12-01.md");
+        File.WriteAllText(note, "# 2026-12-01\n\n## 📝 日中ログ\n\n## 終わり\n", new UTF8Encoding(false));
+        Func<DateTime> now = () => new DateTime(2026, 12, 1, 10, 0, 0);
+        string echo = NowDoingCommand.Quote(self) + " --child args";
+        string ini = "now_doing_note=" + Path.Combine(temp, "{yyyy-MM-dd}.md") + "\nnow_doing_workdir=" + temp + "\nnow_doing_reminder=" + echo + "\nnow_doing_done=" + echo + "\n";
+        string backup = Path.Combine(temp, "backup.md");
+        var json = new JavaScriptSerializer();
+        Check("Reminder actions pass --note and --item as single arguments", () => {
+            ReminderActions a = ReminderForm.Build(NowDoingSettings.Parse(ini), backup, temp, now);
+            NowDoingScriptResult r = a.Done(note, "08:00 🎯 \"a b\" & %PATH%").Result;
+            Assert(r.Ok && r.Output == json.Serialize(new[] { "--note", note, "--item", "08:00 🎯 \"a b\" & %PATH%" }));
+        });
+        Check("Reminder list runs the script with --note for today's diary", () => {
+            ReminderListing l = ReminderForm.Build(NowDoingSettings.Parse(ini), backup, temp, now).List(CancellationToken.None).Result;
+            Assert(l.Failure == NowDoingFailure.None && l.Note == note && l.Date.Date == new DateTime(2026, 12, 1));
+            Assert(l.Result != null && l.Result.Ok && l.Result.Output == json.Serialize(new[] { "--note", note }) && l.Items.Count == 1);
+        });
+        Check("Reminder list does not run the script when today's diary is missing", () => {
+            ReminderListing l = ReminderForm.Build(NowDoingSettings.Parse(ini), backup, temp, () => new DateTime(2026, 12, 2, 10, 0, 0)).List(CancellationToken.None).Result;
+            Assert(l.Failure == NowDoingFailure.NoNote && l.Result == null && l.Note == Path.Combine(temp, "2026-12-02.md") && l.Items.Count == 0);
+        });
+        Check("Without now_doing_reminder there is no list and a problem to show; without now_doing_done no 済み", () => {
+            ReminderActions a = ReminderForm.Build(NowDoingSettings.Parse("now_doing_note=" + Path.Combine(temp, "{yyyy-MM-dd}.md") + "\n"), backup, temp, now);
+            Assert(a.List == null && a.Problem == ReminderNote.MissingList && a.Done == null && a.Start != null);
+        });
+        Check("着手 writes [HH:MM] and 📝 着手: to today's 日中ログ", () => {
+            ReminderActions a = ReminderForm.Build(NowDoingSettings.Parse(ini), backup, temp, now);
+            Assert(a.Start("🎯 資料を作る") == NowDoingFailure.None);
+            Assert(File.ReadAllText(note, Encoding.UTF8).Contains("## 📝 日中ログ\n\n[10:00]\n📝 着手: 🎯 資料を作る\n"));
         });
     }
 }
