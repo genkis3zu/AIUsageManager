@@ -60,4 +60,10 @@ test('the reminder settings panel loads nothing external and checks the work fol
   assert.doesNotMatch(html + js, /https?:\/\//);
   assert.ok(html.includes('id="command"') && html.includes('id="workdir"') && html.includes('src="reminder.js"'));
   assert.ok(js.includes('フルパスを入力してください') && js.includes('命令は1024文字までです'));
+  // The command and folder are plugin-wide settings, kept on this PC: never the key's own settings, which travel with
+  // exported profiles. Both panels add to the global settings instead of replacing what the other one saved.
+  assert.ok(js.includes("'getGlobalSettings'") && js.includes("'setGlobalSettings'") && !js.includes("'setSettings'"));
+  assert.ok(js.includes('reminderCommand') && js.includes('reminderWorkdir') && js.includes('...globals'));
+  const usage = fs.readFileSync(path.join(out, 'ui', 'settings.js'), 'utf8');
+  assert.ok(usage.includes("send('setGlobalSettings', { ...globals, appPath: value })"));
 });

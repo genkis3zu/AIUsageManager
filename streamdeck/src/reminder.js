@@ -52,7 +52,8 @@ function normalizeReminderSettings(raw) {
   return { command: command.length > MAX_COMMAND ? '' : command, workdir };
 }
 
-const decode = buffer => buffer.toString('utf8').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '');
+// A byte order mark at the start is dropped, as the app's script runner does.
+const decode = buffer => buffer.toString('utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '');
 function firstError(buffer) {
   for (const raw of decode(buffer).split('\n')) {
     const line = raw.trim();

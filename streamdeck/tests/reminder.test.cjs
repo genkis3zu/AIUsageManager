@@ -147,3 +147,8 @@ test('keepShown keeps the same line, else the same position, else the last', () 
   assert.equal(keepShown(a, 1, parseList('y\nq')), 0); assert.equal(keepShown(a, 0, []), 0);
   assert.equal(keepShown(null, 3, b), 2);
 });
+test('a byte order mark at the start of the output is dropped, as the app does', async () => {
+  const { result } = run(SETTINGS, exit(0, '\ufeff08:00 a\nb'));
+  const value = await result;
+  assert.equal(value.items[0].time, '08:00'); assert.equal(value.items[0].text, 'a');
+});

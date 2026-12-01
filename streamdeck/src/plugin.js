@@ -25,6 +25,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   // Each リマインダー key's list, position, warning and clock, kept while the plugin runs, so a key that comes back
   // (another page or folder, the device connected again after sleep) continues where it stopped.
   const reminders = new Map();
+  let reminderSettings = normalizeReminderSettings(null);
   let connection = initialConnection(), interval = null, pending = null, manualPath = '', starting = false, startChecked = false, startRun = 0;
   let settingsReceived = false, startWanted = false;
   const startedAt = now();
@@ -47,20 +48,22 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   const renderAll = () => { for (const context of keys.keys()) render(context); };
 
   // What the リマインダー key shows. A failure is shown when there is no list yet or after two failures in a row;
-  // a single failure keeps the previous list.
-  const reminderSet = r => r.settings.command !== '' && r.settings.workdir !== '';
+  // a single failure keeps the previous list. The command and work folder are plugin-wide (global) settings: they stay
+  // on this PC and do not travel with an exported profile, so a profile from someone else runs nothing.
+  const reminderSet = () => settingsReceived && reminderSettings.command !== '' && reminderSettings.workdir !== '';
   function reminderState(context) {
     const r = reminders.get(context);
     const item = r.items && r.items[r.index];
-    const status = !reminderSet(r) ? 'unset' : r.reason !== null ? 'failed' : r.items === null ? 'loading' : 'ready';
+    const status = !settingsReceived ? 'loading' : !reminderSet() ? 'unset' : r.reason !== null ? 'failed' : r.items === null ? 'loading' : 'ready';
     return { status, items: r.items, index: r.index, reason: r.reason, alert: r.alert !== null && !!item && item.line === r.alert };
   }
-  // An item whose time came since the clock was last looked at becomes the one on show, in the warning colour.
+  // An item whose time came since the clock was last looked at becomes the one on show, in the warning colour. The
+  // last list is used also while a failure is shown, so a time that comes then is shown once the script works again.
   function lookAtClock(context) {
     const r = reminders.get(context);
     if (!r) return;
     const time = now();
-    if (r.items && r.reason === null) {
+    if (r.items) {
       const item = crossed(r.items, r.lastSeen, time);
       if (item) { r.index = r.items.indexOf(item); r.alert = item.line; }
     }
@@ -69,10 +72,10 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   }
   async function refreshReminder(context) {
     const r = reminders.get(context);
-    if (!r || r.running || !keys.has(context) || !reminderSet(r)) return;
+    if (!r || r.running || !keys.has(context) || !reminderSet()) return;
     r.running = true;
     let result;
-    try { result = await runReminder(r.settings); } catch { result = null; }
+    try { result = await runReminder(reminderSettings); } catch { result = null; }
     r.running = false;
     if (result && result.ok) {
       r.index = keepShown(r.items, r.index, result.items);
@@ -218,7 +221,6 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
         if (message.action === REMINDER_ACTION) {
           let r = reminders.get(context);
           if (!r) { r = { items: null, index: 0, alert: null, failures: 0, reason: null, lastSeen: now(), running: false, timers: [] }; reminders.set(context, r); }
-          r.settings = normalizeReminderSettings(payload.settings);
           stopReminder(context);
           keys.set(context, { service: null, title: '', reminder: true, settings: STATUS_SETTINGS, notice: null, lastImage: null, pressedAt: null });
           r.timers = [timers.setInterval(() => { background(refreshReminder(context)); }, REMINDER_RUN_MS), timers.setInterval(() => lookAtClock(context), REMINDER_CLOCK_MS)];
@@ -248,13 +250,8 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
         return;
       case 'didReceiveSettings': {
         const key = keys.get(context);
-        if (key && key.reminder) {
-          reminders.get(context).settings = normalizeReminderSettings(payload.settings);
-          render(context);
-          background(refreshReminder(context));
-          return;
-        }
-        if (!key || key.status || key.waiting || key.nowDoing) return;
+        // A リマインダー key's own settings are never used: a command must come from this PC's plugin-wide settings.
+        if (!key || key.status || key.waiting || key.nowDoing || key.reminder) return;
         key.settings = normalizeKeySettings(key.service, payload.settings);
         render(context);
         return;
@@ -262,7 +259,10 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
       case 'didReceiveGlobalSettings': {
         const settings = payload.settings || {};
         manualPath = typeof settings.appPath === 'string' ? settings.appPath : '';
+        reminderSettings = normalizeReminderSettings({ command: settings.reminderCommand, workdir: settings.reminderWorkdir });
         settingsReceived = true;
+        // New reminder settings run at once on every reminder key on show.
+        for (const [shownContext, key] of keys) if (key.reminder) { render(shownContext); background(refreshReminder(shownContext)); }
         await autoStart();
         return;
       }

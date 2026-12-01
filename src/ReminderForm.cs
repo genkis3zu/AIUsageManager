@@ -60,6 +60,7 @@ namespace AIUsageManager
         readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer();
         readonly List<ReminderItem> items = new List<ReminderItem>();
         readonly List<Button> startButtons = new List<Button>(), doneButtons = new List<Button>();
+        readonly List<KeyValuePair<Label, ReminderItem>> times = new List<KeyValuePair<Label, ReminderItem>>();
         ReminderListing listing;
         CancellationTokenSource reading;
         DateTime readAt;
@@ -164,18 +165,27 @@ namespace AIUsageManager
 
         void ShowListing()
         {
-            items.Clear();
             readAt = actions.Now();
             string problem = null;
             if (listing.Failure != NowDoingFailure.None) problem = Describe(listing.Failure);
             else if (listing.Result == null || !listing.Result.Ok) problem = listing.Result == null ? "" : listing.Result.Reason ?? "";
-            else items.AddRange(listing.Items.Take(MaxRows));
+            List<ReminderItem> next = problem == null ? listing.Items.Take(MaxRows).ToList() : new List<ReminderItem>();
+            // The same lines as on show: the rows stay (with the scroll position and the keyboard focus), only the time
+            // colours follow the clock.
+            bool same = next.Count > 0 && times.Count == next.Count && next.Select(i => i.Line).SequenceEqual(items.Select(i => i.Line));
+            items.Clear(); items.AddRange(next);
             if (problem != null) SetListStatus(problem, true);
             else if (items.Count == 0) SetListStatus(NoItems, false);
             else if (statusFromList) SetStatus("", false);
             page.Text = string.IsNullOrEmpty(listing.Note) ? "" : Path.GetFileNameWithoutExtension(listing.Note) + "　" + readAt.ToString("HH:mm", CultureInfo.InvariantCulture) + " 時点";
+            if (same) { ColorTimes(); return; }
             Arrange();
             BuildRows();
+        }
+        void ColorTimes()
+        {
+            DateTime now = actions.Now();
+            foreach (KeyValuePair<Label, ReminderItem> time in times) time.Key.ForeColor = ReminderList.IsDue(time.Value, now) ? palette.Warning : palette.Muted;
         }
 
         async void StartItem(ReminderItem item)
@@ -246,8 +256,10 @@ namespace AIUsageManager
         void BuildRows()
         {
             rows.SuspendLayout();
+            // The tooltips keep the controls they were given; they are let go before the old rows are disposed.
+            tips.RemoveAll();
             foreach (Control old in rows.Controls.Cast<Control>().ToList()) old.Dispose();
-            startButtons.Clear(); doneButtons.Clear();
+            startButtons.Clear(); doneButtons.Clear(); times.Clear();
             rows.AutoScrollPosition = Point.Empty;
             int row = Px(RowHeight);
             int width = rows.Width - (items.Count * row > rows.Height ? SystemInformation.VerticalScrollBarWidth : 0);
@@ -259,6 +271,7 @@ namespace AIUsageManager
                 var time = new Label { Text = item.Time ?? "", Font = body, BackColor = palette.Surface, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
                     ForeColor = ReminderList.IsDue(item, now) ? palette.Warning : palette.Muted };
                 time.SetBounds(Px(Pad), y, Px(TimeWidth), row);
+                times.Add(new KeyValuePair<Label, ReminderItem>(time, item));
                 int right = width - Px(Pad);
                 Button done = null;
                 if (actions.Done != null)

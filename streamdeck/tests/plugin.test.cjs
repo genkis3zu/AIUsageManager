@@ -440,7 +440,10 @@ const list = text => ({ ok: true, items: parseList(text) });
 const shown = svg => [...svg.matchAll(/<text [^>]*font-size="15"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]).join('');
 const WARNING = '#f5c24c';
 const live = h => h.timers.intervals.filter(t => !t.cleared && (t.ms === 60000 || t.ms === 15000));
-const remAppear = async (h, context = 'r1', settings = REM_SETTINGS) => { await h.plugin.handle(appear(context, REM, settings)); await flush(); };
+// The command and work folder are plugin-wide settings (global settings), which do not travel with exported profiles.
+const remGlobals = (h, settings = REM_SETTINGS) =>
+  h.plugin.handle({ event: 'didReceiveGlobalSettings', payload: { settings: { reminderCommand: settings.command, reminderWorkdir: settings.workdir } } });
+const remAppear = async (h, context = 'r1', settings = REM_SETTINGS) => { await h.plugin.handle(appear(context, REM)); await remGlobals(h, settings); await flush(); };
 const minute = h => live(h).find(t => t.ms === 60000), quarter = h => live(h).find(t => t.ms === 15000);
 
 test('a reminder key runs its script when it appears and shows the first item', async () => {
@@ -511,10 +514,37 @@ test('missing reminder settings show the request and run nothing; new settings r
   }
   const h = harness({ runs: [list('a')] });
   await remAppear(h, 'r1', {});
-  await h.plugin.handle({ event: 'didReceiveSettings', context: 'r1', payload: { settings: REM_SETTINGS } }); await flush();
+  await remGlobals(h); await flush();
   assert.deepEqual(h.reminderRuns, [REM_SETTINGS]);
   assert.equal(shown(h.images('r1').at(-1)), 'a');
   assert.deepEqual(h.settings('r1'), []);
+});
+test('a command that comes with the key itself (an imported profile) never runs', async () => {
+  const h = harness({ runs: [list('a')] });
+  await h.plugin.handle(appear('r1', REM, REM_SETTINGS));
+  await h.plugin.handle({ event: 'didReceiveSettings', context: 'r1', payload: { settings: REM_SETTINGS } });
+  await globals(h); await flush();
+  minute(h).fn(); await press(h, 'r1', 100); await flush();
+  assert.equal(h.reminderRuns.length, 0);
+  assert.equal(shown(h.images('r1').at(-1)), 'キーの設定で命令と作業フォルダーを入れてください');
+});
+test('before the plugin settings arrive the reminder key shows 読み込み中 and runs nothing', async () => {
+  const h = harness({ runs: [list('a')] });
+  await h.plugin.handle(appear('r1', REM)); await flush();
+  assert.equal(h.reminderRuns.length, 0);
+  assert.equal(shown(h.images('r1').at(-1)), '読み込み中');
+});
+test('a time that comes while the reminder key shows a failure switches it once the list is back', async () => {
+  const slow = { ok: false, reason: '時間切れ（3秒）' };
+  const h = harness({ runs: [list('21:00 r\nb'), slow, slow, list('21:00 r\nb')], start: at(20, 58) });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  minute(h).fn(); await flush();
+  assert.equal(shown(h.images('r1').at(-1)), '時間切れ（3秒）');
+  h.setClock(at(21, 0, 10)); quarter(h).fn();
+  minute(h).fn(); await flush();
+  const svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'r' && svg.includes(WARNING));
 });
 test('when an item time comes the reminder key switches to it in the warning color', async () => {
   const h = harness({ runs: [list('07:30 a\nb')], start: at(7, 29) });

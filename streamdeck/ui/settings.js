@@ -4,7 +4,9 @@ const PALETTES = [['green', '緑'], ['orange', 'オレンジ'], ['blue', '青'],
 const APP_PATH = /^[a-z]:[\\/].*[\\/]aiusagemanager\.exe$/i;
 const NOTE = '全キー共通です。空欄のときは、トレイアプリが記録した場所を使います。';
 const $ = id => document.getElementById(id);
-let socket = null, uuid = '', settings = {};
+// The global settings as last received; the リマインダー key's command and folder are kept there too, so the app path is
+// added to them, not saved alone (which would remove them). Nothing global is saved before they arrive.
+let socket = null, uuid = '', settings = {}, globals = null;
 
 for (const [id, label] of PALETTES) { const option = document.createElement('option'); option.value = id; option.textContent = label; $('palette').appendChild(option); }
 
@@ -24,10 +26,12 @@ function saveSettings() {
   send('setSettings', settings);
 }
 function saveAppPath() {
+  if (globals === null) return;
   const value = $('appPath').value.trim(), note = $('appPathNote');
   if (value && !APP_PATH.test(value)) { note.textContent = 'AIUsageManager.exe までの絶対パスを入力してください。'; note.classList.add('error'); return; }
   note.textContent = NOTE; note.classList.remove('error');
-  send('setGlobalSettings', { appPath: value });
+  send('setGlobalSettings', { ...globals, appPath: value });
+  globals = { ...globals, appPath: value };
 }
 
 for (const id of ['style', 'metric', 'showReset', 'palette']) $(id).addEventListener('change', saveSettings);
@@ -44,8 +48,9 @@ window.connectElgatoStreamDeckSocket = (port, propertyInspectorUUID, registerEve
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.event === 'didReceiveSettings') showSettings(message.payload && message.payload.settings);
     if (message.event === 'didReceiveGlobalSettings') {
-      const value = message.payload && message.payload.settings && message.payload.settings.appPath;
-      $('appPath').value = typeof value === 'string' ? value : '';
+      const received = message.payload && message.payload.settings;
+      globals = received && typeof received === 'object' ? received : {};
+      $('appPath').value = typeof globals.appPath === 'string' ? globals.appPath : '';
     }
   };
 };

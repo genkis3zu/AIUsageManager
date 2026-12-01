@@ -532,6 +532,22 @@ internal static class UiTests
             Assert(started.Count==0&&form.Status==ReminderForm.DateChanged,"After midnight 着手 writes nothing and the list is read again");
             clock=day;
         }
+        // Reading the same list again keeps the rows (the scroll position and keyboard focus stay); only the time colours follow the clock.
+        var steady=make("08:00 🎯 打ち合わせの資料を作る\n⚠️ 傘を持って出る");steady.RefreshMs=50;
+        clock=new DateTime(2026,12,1,7,59,0);
+        using(var form=new ReminderForm(steady,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.Items.Count==2);
+            Button first=form.StartButtons[0];
+            Label time=Field<Panel>(form,"rows").Controls.OfType<Label>().First(l=>l.Text=="08:00");
+            Assert(time.ForeColor==ThemePalette.Light.Muted,"A time still to come is grey");
+            int before=lists;
+            clock=new DateTime(2026,12,1,8,0,0);
+            Pump(()=>lists>before+1);
+            Assert(ReferenceEquals(form.StartButtons[0],first)&&!time.IsDisposed,"Reading the same list again keeps the rows");
+            Assert(time.ForeColor==ThemePalette.Light.Warning,"A time that has come turns to the warning colour without a new list");
+        }
+        clock=day;
         string twenty=string.Join("\n",Enumerable.Range(1,20).Select(i=>"項目 "+i));
         using(var form=new ReminderForm(make(twenty),ThemePalette.Light))
         {
