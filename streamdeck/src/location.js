@@ -31,9 +31,11 @@ function resolveAppPath(manualPath, file, fs = nodeFs) {
 const BACKGROUND_START = '--background';
 // Opens the small いまやってること window as its own short process; the tray app is not involved.
 const NOW_DOING = '--now-doing';
+// Opens today's diary and the app's まだのこと window (the リマインダー key's long press).
+const REMINDER_NOTE = '--reminder-note';
 // The only arguments the plugin may pass: ask the tray app to start one service's official login, start it in the
-// background, or open the いまやってること window.
-const APP_ARGUMENTS = ['--login-claude', '--login-codex', '--login-grok', BACKGROUND_START, NOW_DOING];
+// background, open the いまやってること window, or open the まだのこと window with the diary.
+const APP_ARGUMENTS = ['--login-claude', '--login-codex', '--login-grok', BACKGROUND_START, NOW_DOING, REMINDER_NOTE];
 
 // Detached so the tray app keeps running when Stream Deck or this plugin exits. The working directory is
 // the app's own folder: inheriting the plugin folder would keep it locked and break plugin updates.
@@ -47,4 +49,4 @@ function launchApp(file, spawn = childProcess.spawn, args = []) {
   });
 }
 
-module.exports = { locationFile, readAppLocation, resolveAppPath, launchApp, BACKGROUND_START, NOW_DOING };
+module.exports = { locationFile, readAppLocation, resolveAppPath, launchApp, BACKGROUND_START, NOW_DOING, REMINDER_NOTE };

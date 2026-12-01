@@ -1,22 +1,30 @@
 'use strict';
+const childProcess = require('node:child_process');
+const fs = require('node:fs');
 const { userSid, pipeName, readSnapshot } = require('./pipe');
 const { initialConnection, nextConnection } = require('./state');
-const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, APP_LINKS, normalizeKeySettings, nextStyle, nextPalette } = require('./settings');
-const { keyView, statusView, waitingView, nowDoingView, renderKey, STATUS_TITLE, WAITING_TITLE } = require('./render');
+const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, APP_LINKS, normalizeKeySettings, nextStyle, nextPalette } = require('./settings');
+const { keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE } = require('./render');
 const { STATUS_PAGES } = require('../../obsidian/src/usage');
 const location = require('./location');
+const { normalizeReminderSettings, runReminderScript, crossed, keepShown } = require('./reminder');
 const { parseArgs, StreamDeck } = require('./streamdeck');
 
 // After a launch the tray app needs a moment to open its pipe and publish its first values.
 const POLL_MS = 5000, LONG_PRESS_MS = 500, RELAUNCH_POLLS_MS = [2000, 5000, 10000], NOTICE_MS = 5000;
+// The リマインダー key runs its script every minute and looks at the clock every 15 s (without running the script).
+const REMINDER_RUN_MS = 60000, REMINDER_CLOCK_MS = 15000;
 // The tray app is started by the plugin only right after Stream Deck starts (usually at sign-in).
 const START_WINDOW_MS = 60000;
 const SETTING_KEYS = ['style', 'metric', 'showReset', 'palette'];
 const STATUS_SETTINGS = { palette: 'green' };
 
 // Shows the tray app's shared values on the keys. It never queries an AI service itself.
-function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchApp, now = Date.now, timers }) {
+function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchApp, runReminder = async () => ({ ok: true, items: [] }), now = Date.now, timers }) {
   const keys = new Map();
+  // Each リマインダー key's list, position, warning and clock, kept while the plugin runs, so a key that comes back
+  // (another page or folder, the device connected again after sleep) continues where it stopped.
+  const reminders = new Map();
   let connection = initialConnection(), interval = null, pending = null, manualPath = '', starting = false, startChecked = false, startRun = 0;
   let settingsReceived = false, startWanted = false;
   const startedAt = now();
@@ -26,8 +34,9 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   function render(context) {
     const key = keys.get(context);
     if (!key) return;
-    // The いまやってること key keeps its fixed picture while the tray app starts; it does not depend on the tray app.
-    const view = key.notice ? message(key, key.notice) : key.nowDoing ? nowDoingView() : starting ? message(key, '起動中') :
+    // The いまやってること and リマインダー keys do not depend on the tray app, so they show nothing of its start.
+    const view = key.notice ? message(key, key.notice) : key.nowDoing ? nowDoingView() : key.reminder ? reminderView(reminderState(context)) :
+      starting ? message(key, '起動中') :
       key.status ? statusView(connection) : key.waiting ? waitingView(connection, now()) : keyView(key.service, connection, key.settings, now());
     if (!key.notice && !starting) key.needsLogin = view.needsLogin === true;
     const svg = renderKey(view, key.settings);
@@ -36,6 +45,51 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
     deck.setImage(context, svg);
   }
   const renderAll = () => { for (const context of keys.keys()) render(context); };
+
+  // What the リマインダー key shows. A failure is shown when there is no list yet or after two failures in a row;
+  // a single failure keeps the previous list.
+  const reminderSet = r => r.settings.command !== '' && r.settings.workdir !== '';
+  function reminderState(context) {
+    const r = reminders.get(context);
+    const item = r.items && r.items[r.index];
+    const status = !reminderSet(r) ? 'unset' : r.reason !== null ? 'failed' : r.items === null ? 'loading' : 'ready';
+    return { status, items: r.items, index: r.index, reason: r.reason, alert: r.alert !== null && !!item && item.line === r.alert };
+  }
+  // An item whose time came since the clock was last looked at becomes the one on show, in the warning colour.
+  function lookAtClock(context) {
+    const r = reminders.get(context);
+    if (!r) return;
+    const time = now();
+    if (r.items && r.reason === null) {
+      const item = crossed(r.items, r.lastSeen, time);
+      if (item) { r.index = r.items.indexOf(item); r.alert = item.line; }
+    }
+    r.lastSeen = time;
+    render(context);
+  }
+  async function refreshReminder(context) {
+    const r = reminders.get(context);
+    if (!r || r.running || !keys.has(context) || !reminderSet(r)) return;
+    r.running = true;
+    let result;
+    try { result = await runReminder(r.settings); } catch { result = null; }
+    r.running = false;
+    if (result && result.ok) {
+      r.index = keepShown(r.items, r.index, result.items);
+      r.items = result.items; r.failures = 0; r.reason = null;
+      if (r.alert !== null && !r.items.some(item => item.line === r.alert)) r.alert = null;
+    } else {
+      r.failures++;
+      if (r.items === null || r.failures >= 2) r.reason = (result && result.reason) || '';
+    }
+    lookAtClock(context);
+  }
+  function stopReminder(context) {
+    const r = reminders.get(context);
+    if (!r) return;
+    for (const t of r.timers) timers.clearInterval(t);
+    r.timers = [];
+  }
 
   function poll() {
     if (pending) return pending;
@@ -105,6 +159,21 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
       deck.showOk(context);
       return;
     }
+    // The リマインダー key: a short press shows the next item (and runs the script again in the background); a long press
+    // opens today's diary and the app's まだのこと window. Neither depends on or starts the tray app.
+    if (key.reminder) {
+      if (long) {
+        const file = resolveAppPath(manualPath);
+        if (!file) { showNotice(context); return; }
+        try { await launchApp(file, [location.REMINDER_NOTE]); } catch { showNotice(context); return; }
+        deck.showOk(context);
+        return;
+      }
+      const r = reminders.get(context);
+      if (r && r.items && r.items.length > 0 && r.reason === null) { r.index = (r.index + 1) % r.items.length; r.alert = null; render(context); }
+      background(refreshReminder(context));
+      return;
+    }
     // While the tray app is starting, presses are ignored so a second press does not start it again.
     if (starting) return;
     if (connection.status === 'disconnected') { await startTray([], context); return; }
@@ -145,6 +214,18 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
           render(context);
           return;
         }
+        // The リマインダー key runs the user's script itself and does not poll (or start) the tray app either.
+        if (message.action === REMINDER_ACTION) {
+          let r = reminders.get(context);
+          if (!r) { r = { items: null, index: 0, alert: null, failures: 0, reason: null, lastSeen: now(), running: false, timers: [] }; reminders.set(context, r); }
+          r.settings = normalizeReminderSettings(payload.settings);
+          stopReminder(context);
+          keys.set(context, { service: null, title: '', reminder: true, settings: STATUS_SETTINGS, notice: null, lastImage: null, pressedAt: null });
+          r.timers = [timers.setInterval(() => { background(refreshReminder(context)); }, REMINDER_RUN_MS), timers.setInterval(() => lookAtClock(context), REMINDER_CLOCK_MS)];
+          lookAtClock(context);
+          background(refreshReminder(context));
+          return;
+        }
         if (message.action === WAITING_ACTION) {
           keys.set(context, { service: null, title: WAITING_TITLE, waiting: true, settings: STATUS_SETTINGS, notice: null, lastImage: null, pressedAt: null });
         } else if (message.action === STATUS_ACTION) {
@@ -161,11 +242,18 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
         return;
       }
       case 'willDisappear':
+        stopReminder(context);
         keys.delete(context);
-        if (interval && ![...keys.values()].some(k => !k.nowDoing)) { timers.clearInterval(interval); interval = null; }
+        if (interval && ![...keys.values()].some(k => !k.nowDoing && !k.reminder)) { timers.clearInterval(interval); interval = null; }
         return;
       case 'didReceiveSettings': {
         const key = keys.get(context);
+        if (key && key.reminder) {
+          reminders.get(context).settings = normalizeReminderSettings(payload.settings);
+          render(context);
+          background(refreshReminder(context));
+          return;
+        }
         if (!key || key.status || key.waiting || key.nowDoing) return;
         key.settings = normalizeKeySettings(key.service, payload.settings);
         render(context);
@@ -207,6 +295,11 @@ function main() {
     deck, pipe: () => { if (!sid) sid = userSid(); return pipeName(sid); }, readSnapshot,
     resolveAppPath: manual => location.resolveAppPath(manual, file),
     launchApp: (file, args) => location.launchApp(file, undefined, args),
+    runReminder: settings => runReminderScript(settings, {
+      spawn: childProcess.spawn,
+      isDirectory: folder => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } },
+      timers: { setTimeout, clearTimeout },
+    }),
     timers: { setInterval, clearInterval, setTimeout },
   });
   for (const event of ['willAppear', 'willDisappear', 'didReceiveSettings', 'didReceiveGlobalSettings', 'keyDown', 'keyUp'])

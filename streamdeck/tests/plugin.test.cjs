@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createPlugin } = require('../src/plugin');
+const { parseList } = require('../src/reminder');
 
 const ID = 'io.github.genkis3zu.aiusagemanager';
 const RECORDED = new Date(1000).toISOString();
@@ -11,9 +12,9 @@ const SNAP = JSON.stringify({ schemaVersion: 2, connected: true, generatedAt: RE
 ] });
 const appear = (context, action = ID + '.codex', settings = {}) => ({ event: 'willAppear', action, context, payload: { settings } });
 
-function harness({ reads = [], resolve = () => 'C:\\Apps\\AIUsageManager.exe', launch = async () => {} } = {}) {
-  const sent = [], resolveCalls = [], launches = [], launchArgs = [];
-  let clock = 1000, readCount = 0;
+function harness({ reads = [], resolve = () => 'C:\\Apps\\AIUsageManager.exe', launch = async () => {}, runs = [], start = 1000 } = {}) {
+  const sent = [], resolveCalls = [], launches = [], launchArgs = [], reminderRuns = [];
+  let clock = start, readCount = 0, lastRun = { ok: true, items: [] };
   const deck = { setImage: (c, svg) => sent.push(['image', c, svg]), setSettings: (c, s) => sent.push(['settings', c, s]), showAlert: c => sent.push(['alert', c]), showOk: c => sent.push(['ok', c]), openUrl: url => sent.push(['open', url]) };
   const timers = {
     intervals: [], timeouts: [],
@@ -26,8 +27,16 @@ function harness({ reads = [], resolve = () => 'C:\\Apps\\AIUsageManager.exe', l
     deck, pipe: 'PIPE', readSnapshot, now: () => clock, timers,
     resolveAppPath: manual => { resolveCalls.push(manual); return resolve(manual); },
     launchApp: async (file, args) => { launches.push(file); launchArgs.push(args || []); return launch(file); },
+    // The reminder script: each run takes the next result (a function gives a promise the test settles); when they
+    // run out, the last plain result comes again.
+    runReminder: async settings => {
+      reminderRuns.push(settings);
+      const next = runs.length ? runs.shift() : lastRun;
+      if (typeof next === 'function') return next();
+      lastRun = next; return next;
+    },
   });
-  return { plugin, sent, timers, resolveCalls, launches, launchArgs, reads: () => readCount, tick: ms => { clock += ms; },
+  return { plugin, sent, timers, resolveCalls, launches, launchArgs, reminderRuns, reads: () => readCount, tick: ms => { clock += ms; }, setClock: ms => { clock = ms; },
     opened: () => sent.filter(s => s[0] === 'open').map(s => s[1]),
     images: context => sent.filter(s => s[0] === 'image' && s[1] === context).map(s => s[2]),
     settings: context => sent.filter(s => s[0] === 'settings' && s[1] === context).map(s => s[2]) };
@@ -421,4 +430,173 @@ test('global settings that arrive more than a minute after Stream Deck started d
   h.tick(61000);
   await globals(h);
   assert.deepEqual(h.launches, []);
+});
+
+// The リマインダー key runs the user's script itself; it never reads or starts the tray app.
+const REM = ID + '.reminder';
+const REM_SETTINGS = { command: 'python r.py', workdir: 'C:\\Notes' };
+const at = (h, m, s = 0, day = 1) => new Date(2026, 11, day, h, m, s).getTime();
+const list = text => ({ ok: true, items: parseList(text) });
+const shown = svg => [...svg.matchAll(/<text [^>]*font-size="15"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]).join('');
+const WARNING = '#f5c24c';
+const live = h => h.timers.intervals.filter(t => !t.cleared && (t.ms === 60000 || t.ms === 15000));
+const remAppear = async (h, context = 'r1', settings = REM_SETTINGS) => { await h.plugin.handle(appear(context, REM, settings)); await flush(); };
+const minute = h => live(h).find(t => t.ms === 60000), quarter = h => live(h).find(t => t.ms === 15000);
+
+test('a reminder key runs its script when it appears and shows the first item', async () => {
+  const h = harness({ runs: [list('08:00 🎯 資料を作る\nb')], start: at(7, 0) });
+  await remAppear(h);
+  assert.deepEqual(h.reminderRuns, [REM_SETTINGS]);
+  const svg = h.images('r1').at(-1);
+  assert.ok(svg.includes('🎯 1/2') && svg.includes('08:00') && shown(svg) === '資料を作る');
+});
+test('the reminder key does not read the tray app or start it', async () => {
+  const h = harness({ reads: [{ kind: 'absent' }, { kind: 'absent' }], runs: [list('a')] });
+  await remAppear(h);
+  assert.equal(h.reads(), 0); assert.deepEqual(h.launches, []);
+  assert.ok(!h.timers.intervals.some(t => t.ms === 5000));
+});
+test('the reminder script runs again every 60 s and after a short press, one run at a time', async () => {
+  let release;
+  const pending = () => new Promise(r => { release = () => r(list('a\nb')); });
+  const h = harness({ runs: [list('a\nb'), pending] });
+  await remAppear(h);
+  assert.ok(minute(h) && quarter(h));
+  minute(h).fn(); await flush();
+  assert.equal(h.reminderRuns.length, 2);
+  minute(h).fn(); await flush();
+  assert.equal(h.reminderRuns.length, 2);
+  release(); await flush();
+  await press(h, 'r1', 100); await flush();
+  assert.equal(h.reminderRuns.length, 3);
+});
+test('a short press on the reminder key shows the next item and wraps around', async () => {
+  const h = harness({ runs: [list('a\nb\nc')] });
+  await remAppear(h);
+  const heads = [];
+  for (let i = 0; i < 3; i++) { await press(h, 'r1', 100); heads.push(h.images('r1').at(-1).match(/>(\d\/3)</)[1]); await flush(); }
+  assert.deepEqual(heads, ['2/3', '3/3', '1/3']);
+});
+test('a new reminder list keeps the item on show', async () => {
+  const h = harness({ runs: [list('a\nb\nc'), list('z\na\nb\nc')] });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  const svg = h.images('r1').at(-1);
+  assert.ok(svg.includes('>3/4<') && shown(svg) === 'b');
+});
+test('a long press on the reminder key starts the app with --reminder-note and shows ✓, without starting the tray app', async () => {
+  const h = harness({ runs: [list('a')], reads: closedLater() });
+  await h.plugin.handle(appear('k1')); await remAppear(h); await h.plugin.poll();
+  assert.ok(h.images('k1').at(-1).includes('未接続'));
+  await press(h, 'r1', 600);
+  assert.deepEqual(h.launchArgs, [['--reminder-note']]);
+  assert.deepEqual(h.sent.filter(s => s[0] === 'ok'), [['ok', 'r1']]);
+});
+test('a long press on the reminder key without a usable app shows アプリの場所を設定 and no ✓', async () => {
+  for (const options of [{ resolve: () => null }, { launch: async () => { throw new Error('nope'); } }]) {
+    const h = harness({ ...options, runs: [list('a')] });
+    await remAppear(h);
+    await press(h, 'r1', 600);
+    assert.ok(h.images('r1').at(-1).includes('アプリの場所を設定'));
+    assert.ok(h.sent.some(s => s[0] === 'alert')); assert.ok(!h.sent.some(s => s[0] === 'ok'));
+  }
+});
+test('missing reminder settings show the request and run nothing; new settings run at once', async () => {
+  for (const settings of [{ command: 'python r.py' }, { workdir: 'C:\\Notes' }, {}]) {
+    const h = harness({ runs: [list('a')] });
+    await remAppear(h, 'r1', settings);
+    await press(h, 'r1', 100); await flush();
+    assert.equal(h.reminderRuns.length, 0);
+    assert.equal(shown(h.images('r1').at(-1)), 'キーの設定で命令と作業フォルダーを入れてください');
+  }
+  const h = harness({ runs: [list('a')] });
+  await remAppear(h, 'r1', {});
+  await h.plugin.handle({ event: 'didReceiveSettings', context: 'r1', payload: { settings: REM_SETTINGS } }); await flush();
+  assert.deepEqual(h.reminderRuns, [REM_SETTINGS]);
+  assert.equal(shown(h.images('r1').at(-1)), 'a');
+  assert.deepEqual(h.settings('r1'), []);
+});
+test('when an item time comes the reminder key switches to it in the warning color', async () => {
+  const h = harness({ runs: [list('07:30 a\nb')], start: at(7, 29) });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  assert.equal(shown(h.images('r1').at(-1)), 'b');
+  h.setClock(at(7, 30, 10)); quarter(h).fn();
+  let svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'a' && svg.includes(WARNING));
+  await press(h, 'r1', 100); await flush();
+  svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'b' && !svg.includes(WARNING));
+  await press(h, 'r1', 100); await flush();
+  assert.ok(!h.images('r1').at(-1).includes(WARNING));
+});
+test('the warning color ends when the item leaves the reminder list', async () => {
+  const h = harness({ runs: [list('07:30 a\nb'), list('b')], start: at(7, 29) });
+  await remAppear(h);
+  h.setClock(at(7, 30, 10)); quarter(h).fn();
+  assert.ok(h.images('r1').at(-1).includes(WARNING));
+  minute(h).fn(); await flush();
+  const svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'b' && !svg.includes(WARNING));
+});
+test('items whose time passed before the reminder key first appeared do not switch it', async () => {
+  const h = harness({ runs: [list('08:00 a\nb')], start: at(8, 10) });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  h.setClock(at(8, 10, 15)); quarter(h).fn();
+  const svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'b' && !svg.includes(WARNING));
+});
+test('an item that joins the reminder list after its time does not switch the key', async () => {
+  const h = harness({ runs: [list('b'), list('09:00 a\nb')], start: at(10, 0) });
+  await remAppear(h);
+  h.setClock(at(10, 5)); minute(h).fn(); await flush(); quarter(h).fn();
+  const svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'b' && svg.includes('>2/2<') && !svg.includes(WARNING));
+});
+test('a reminder key that goes away and comes back counts from where it stopped', async () => {
+  const h = harness({ runs: [list('21:00 r\nb')], start: at(20, 59) });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  await h.plugin.handle({ event: 'willDisappear', context: 'r1' });
+  h.setClock(at(21, 5));
+  await remAppear(h);
+  const svg = h.images('r1').at(-1);
+  assert.ok(shown(svg) === 'r' && svg.includes(WARNING));
+});
+test('reminder timers stop when the key goes away and are not doubled when it comes back', async () => {
+  const h = harness({ runs: [list('a')] });
+  for (let i = 0; i < 3; i++) {
+    await remAppear(h);
+    assert.equal(live(h).length, 2);
+    await h.plugin.handle({ event: 'willDisappear', context: 'r1' });
+    assert.equal(live(h).length, 0);
+  }
+  await remAppear(h);
+  assert.equal(live(h).length, 2);
+});
+test('one reminder failure keeps the previous list; two in a row show the reason', async () => {
+  const slow = { ok: false, reason: '時間切れ（3秒）' };
+  const h = harness({ runs: [list('07:30 a\nb'), slow, slow, list('07:30 a\nb')], start: at(7, 29) });
+  await remAppear(h);
+  await press(h, 'r1', 100); await flush();
+  assert.equal(shown(h.images('r1').at(-1)), 'b');
+  // The clock is still watched with the list from before the failure.
+  h.setClock(at(7, 30, 10)); quarter(h).fn();
+  assert.ok(shown(h.images('r1').at(-1)) === 'a' && h.images('r1').at(-1).includes(WARNING));
+  minute(h).fn(); await flush();
+  assert.equal(shown(h.images('r1').at(-1)), '時間切れ（3秒）');
+  minute(h).fn(); await flush();
+  assert.equal(shown(h.images('r1').at(-1)), 'a');
+});
+test('with no reminder list yet, the first failure shows its reason', async () => {
+  const h = harness({ runs: [{ ok: false, reason: '今日の日誌がまだありません' }] });
+  await remAppear(h);
+  assert.equal(shown(h.images('r1').at(-1)), '今日の日誌がまだありません');
+});
+test('polling stops when only いまやってること and reminder keys are left', async () => {
+  const h = harness({ runs: [list('a')] });
+  await h.plugin.handle(appear('k1')); await h.plugin.handle(appear('n1', NOW)); await remAppear(h);
+  await h.plugin.handle({ event: 'willDisappear', context: 'k1' });
+  assert.equal(h.timers.intervals.find(t => t.ms === 5000).cleared, true);
 });

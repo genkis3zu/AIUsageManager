@@ -8,6 +8,8 @@ const WAITING_ACTION = PLUGIN + '.waiting';
 const APP_LINKS = { claude: 'claude://', codex: 'codex://', vscode: 'vscode://', grokbot: 'grokbot://' };
 // The いまやってること key shows a fixed picture; pressing it opens the app's small window that writes one line to the diary.
 const NOW_DOING_ACTION = PLUGIN + '.nowdoing';
+// The リマインダー key runs the user's own script and shows the unfinished items of the day one at a time.
+const REMINDER_ACTION = PLUGIN + '.reminder';
 const STYLES = ['ring', 'vertical', 'horizontal'];
 const METRICS = ['used', 'remaining'];
 const PALETTES = [
@@ -37,4 +39,4 @@ function nextStyle(style) { return nextIn(STYLES, style); }
 function nextPalette(id) { return nextIn(PALETTES.map(p => p.id), id); }
 function paletteFor(id) { return PALETTES.find(p => p.id === id) || PALETTES[0]; }
 
-module.exports = { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, APP_LINKS, PALETTES, STYLES, METRICS, defaultSettings, normalizeKeySettings, nextStyle, nextPalette, paletteFor };
+module.exports = { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, APP_LINKS, PALETTES, STYLES, METRICS, defaultSettings, normalizeKeySettings, nextStyle, nextPalette, paletteFor };

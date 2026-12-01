@@ -58,13 +58,13 @@ test('launch passes no arguments, detached, no shell, in the app folder', async 
   assert.deepEqual(call, ['C:\\Apps\\AIUsageManager.exe', [], { shell: false, detached: true, stdio: 'ignore', windowsHide: false, cwd: 'C:\\Apps' }]);
   assert.equal(unref, 1);
 });
-test('launch passes only the three login arguments, the background start and the いまやってること window', async () => {
+test('launch passes only the three login arguments, the background start, the いまやってること window and the まだのこと window with the diary', async () => {
   const calls = [];
   const spawn = (...args) => { calls.push(args[1]); const child = new EventEmitter(); child.unref = () => {}; queueMicrotask(() => child.emit('spawn')); return child; };
-  for (const arg of ['--login-claude', '--login-codex', '--login-grok', '--background', '--now-doing']) await launchApp('C:\\Apps\\AIUsageManager.exe', spawn, [arg]);
-  assert.deepEqual(calls, [['--login-claude'], ['--login-codex'], ['--login-grok'], ['--background'], ['--now-doing']]);
+  for (const arg of ['--login-claude', '--login-codex', '--login-grok', '--background', '--now-doing', '--reminder-note']) await launchApp('C:\\Apps\\AIUsageManager.exe', spawn, [arg]);
+  assert.deepEqual(calls, [['--login-claude'], ['--login-codex'], ['--login-grok'], ['--background'], ['--now-doing'], ['--reminder-note']]);
   const never = () => { throw new Error('unexpected spawn'); };
-  for (const args of [['--refresh'], ['--show'], ['--login-claude', '--login-codex'], ['--background', '--login-claude'], ['--now-doing', '--background'], ['--now-doing x'], ['--login-claude x'], 'x'])
+  for (const args of [['--refresh'], ['--show'], ['--login-claude', '--login-codex'], ['--background', '--login-claude'], ['--now-doing', '--background'], ['--now-doing x'], ['--reminder'], ['--reminder-note', 'x'], ['--reminder-note x'], ['--login-claude x'], 'x'])
     await assert.rejects(launchApp('C:\\Apps\\AIUsageManager.exe', never, args), /Invalid app arguments/);
 });
 test('launch failure rejects', async () => {
