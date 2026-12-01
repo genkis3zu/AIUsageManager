@@ -84,6 +84,8 @@ namespace AIUsageManager
         const float Width96 = 520, Pad = 20, ContentTop = 98, FieldPadding = 20, RowHeight = 26, ButtonRow = 34, TodoRow = 22;
         public const int MaxTodo = 5, LeastShown = 3;
         public const string TodoFailed = "まだのことを出せませんでした";
+        public const string StartTip = "押すと「着手」を日誌に書きます";
+        public const string Started = "日誌に書きました";
 
         readonly DateTime openedAt;
         readonly NowDoingView view;
@@ -104,6 +106,7 @@ namespace AIUsageManager
         int shownCount;
         // まだのこと: the list script's lines, shown above the box. The script is stopped when the window closes.
         readonly List<string> todo = new List<string>();
+        readonly List<Label> todoLabels = new List<Label>();
         CancellationTokenSource listing;
         int lines = 1;
         string status;
@@ -176,6 +179,8 @@ namespace AIUsageManager
         public string Folder { get { return view.Path == null ? "" : System.IO.Path.GetDirectoryName(view.Path); } }
         public IList<NowDoingRecord> ShownRecords { get { return shown.GetRange(0, shownCount).AsReadOnly(); } }
         public IList<string> Todo { get { return todo.AsReadOnly(); } }
+        // One label per まだのこと line (in the same order): pressing one writes 着手 for it.
+        public IList<Label> TodoLabels { get { return todoLabels.AsReadOnly(); } }
         // The buttons in number order, and the small lines at the bottom of the window.
         public IList<Button> ButtonControls { get { return buttons.AsReadOnly(); } }
         public IList<string> Footer { get { return footer.ConvertAll(f => f.Key).AsReadOnly(); } }
@@ -230,6 +235,11 @@ namespace AIUsageManager
             Rectangle area = Screen.FromPoint(placed ? Location : Cursor.Position).WorkingArea;
             // まだのこと, when there is any, goes above the box: a heading and one row per line.
             fieldTop = ContentTop + (todo.Count == 0 ? 0 : 18 + todo.Count * TodoRow + 8);
+            for (int i = 0; i < todoLabels.Count; i++)
+            {
+                todoLabels[i].Font = body;
+                todoLabels[i].SetBounds(Px(Pad), Px(ContentTop + 18 + i * TodoRow), Px(Width96 - 2 * Pad), Px(TodoRow));
+            }
             fieldHeight = (Px(FieldPadding) + lineHeight * lines) / scale;
             // The buttons go under the box, left to right in number order; one that does not fit starts the next row.
             float buttonsTop = fieldTop + fieldHeight + 8;
@@ -319,9 +329,40 @@ namespace AIUsageManager
                 foreach (string raw in result.Output.Split('\n'))
                 {
                     string line = raw.Trim();
-                    if (line.Length > 0 && todo.Count < MaxTodo) todo.Add(line);
+                    if (line.Length > 0 && todo.Count < MaxTodo) { todo.Add(line); AddTodoLabel(line); }
                 }
             if (todo.Count > 0 || !result.Ok) Place();
+        }
+
+        // A まだのこと line as a label of its own: the window turns a click on its empty parts into a drag, so a line
+        // drawn on the window itself could not be pressed.
+        void AddTodoLabel(string line)
+        {
+            var label = new Label
+            {
+                Text = line, Font = body, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = palette.Surface, ForeColor = palette.Ink, Cursor = Cursors.Hand, AccessibleName = "着手: " + line
+            };
+            label.MouseEnter += (s, e) => label.BackColor = palette.Hover;
+            label.MouseLeave += (s, e) => label.BackColor = palette.Surface;
+            label.Click += (s, e) => StartTodo(line);
+            tips.SetToolTip(label, StartTip);
+            todoLabels.Add(label);
+            Controls.Add(label);
+        }
+
+        // 着手: `📝 着手: <item>` in the 日中ログ at the minute the window opened (like the window's other records), without
+        // the after script. The window closes unless the box has text, which stays.
+        void StartTodo(string line)
+        {
+            if (busy) return;
+            List<ReminderItem> items = ReminderList.Parse(line);
+            if (items.Count == 0) return;
+            NowDoingFailure failure = actions.Write("着手: " + items[0].Text);
+            LastFailure = failure;
+            if (failure != NowDoingFailure.None) { ShowStatus(actions.Describe(failure), true); return; }
+            if (input.Text.Trim().Length == 0) Close();
+            else ShowStatus(Started, false);
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
@@ -373,13 +414,8 @@ namespace AIUsageManager
             // Where the record goes: the page and section, then the folder (shortened in the middle when long).
             Draw(g, Page, strong, view.Path == null ? palette.Muted : palette.Ink, Box(Pad, 48, inner, 22), TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             Draw(g, Folder, small, palette.Muted, Box(Pad, 70, inner, 18), TextFormatFlags.Left | TextFormatFlags.PathEllipsis);
-            // まだのこと from the list script: shown only, nothing happens on a click.
-            if (todo.Count > 0)
-            {
-                Draw(g, "まだのこと", smallStrong, palette.Muted, Box(Pad, ContentTop, 200, 18), TextFormatFlags.Left);
-                for (int i = 0; i < todo.Count; i++)
-                    Draw(g, todo[i], body, palette.Ink, Box(Pad, ContentTop + 18 + i * TodoRow, inner, TodoRow), TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            }
+            // まだのこと from the list script: the heading here, the lines are labels that can be pressed (AddTodoLabel).
+            if (todo.Count > 0) Draw(g, "まだのこと", smallStrong, palette.Muted, Box(Pad, ContentTop, 200, 18), TextFormatFlags.Left);
             // The input box.
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle field = Box(Pad, fieldTop, inner, fieldHeight);

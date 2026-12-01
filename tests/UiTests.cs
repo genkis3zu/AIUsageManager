@@ -633,6 +633,39 @@ internal static class UiTests
             form.Close();Application.DoEvents();
             Assert(seen.IsCancellationRequested,"Closing the window stops a list script that is still running");
         }
+        // 着手 from a まだのこと line: the line becomes `📝 着手: …` in the 日中ログ.
+        MethodInfo click=typeof(Control).GetMethod("OnClick",BindingFlags.Instance|BindingFlags.NonPublic);
+        var afterCalls=new List<string>();
+        var starting=Actions(written,null,(m,x)=>{afterCalls.Add(m);return Result(true,"");});starting.List=token=>Result(true,"DW#1 見積\n⚠️ 注意");
+        using(var form=new NowDoingForm(opened,view,starting,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.TodoLabels.Count==2);
+            Assert(form.TodoLabels.All(l=>l.Cursor==Cursors.Hand&&Field<ToolTip>(form,"tips").GetToolTip(l)=="押すと「着手」を日誌に書きます"),"まだのこと lines look pressable");
+            SaveNowDoing(form,"now-doing-todo-press-light.png");
+            click.Invoke(form.TodoLabels[1],new object[]{EventArgs.Empty});
+            Assert(written[written.Count-1]=="着手: ⚠️ 注意"&&!form.Visible&&afterCalls.Count==0,"A まだのこと line writes 着手 and closes the window, without the after script");
+        }
+        var timed=Actions(written,null);timed.List=token=>Result(true,"08:00 🎯 資料を作る");
+        using(var form=new NowDoingForm(opened,view,timed,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.TodoLabels.Count==1);
+            click.Invoke(form.TodoLabels[0],new object[]{EventArgs.Empty});
+            Assert(written[written.Count-1]=="着手: 🎯 資料を作る","A time at the head of a まだのこと line is left out");
+        }
+        var keep=Actions(written,null);keep.List=token=>Result(true,"DW#1 見積");
+        using(var form=new NowDoingForm(opened,view,keep,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.TodoLabels.Count==1);
+            form.Input="送る文";click.Invoke(form.TodoLabels[0],new object[]{EventArgs.Empty});
+            Assert(form.Visible&&form.Input=="送る文"&&form.Status=="日誌に書きました"&&!form.StatusIsFailure&&written[written.Count-1]=="着手: DW#1 見積","With text in the box, 着手 keeps the window and the text");
+        }
+        var held=new NowDoingActions{Write=x=>NowDoingFailure.Busy,Describe=f=>NowDoingNote.Message(f,null),ShowOutputMs=50};held.List=token=>Result(true,"DW#1 見積");
+        using(var form=new NowDoingForm(opened,view,held,ThemePalette.Light))
+        {
+            form.Show();Pump(()=>form.TodoLabels.Count==1);
+            click.Invoke(form.TodoLabels[0],new object[]{EventArgs.Empty});
+            Assert(form.Visible&&form.StatusIsFailure&&form.Status=="日誌が使用中です。もう一度書いてください","A 着手 that cannot be written says why and keeps the window");
+        }
         Assert(NowDoingForm.RecordRows(8,600,400,26)==6&&NowDoingForm.RecordRows(8,500,400,26)==3&&NowDoingForm.RecordRows(8,420,400,26)==3
             &&NowDoingForm.RecordRows(8,530,400,26)==5&&NowDoingForm.RecordRows(2,100,400,26)==2&&NowDoingForm.RecordRows(0,600,400,26)==1,"Fewer of today's records are shown on a short screen, never fewer than three");
     }
