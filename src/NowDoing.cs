@@ -27,6 +27,8 @@ namespace AIUsageManager
         // The user's programs: run after a line is written (now_doing_after), and when the window opens for the
         // まだのこと list (now_doing_list), in now_doing_workdir (the app's folder when not set).
         public string After, List, Workdir;
+        // The reminder script (now_doing_reminder) and the 済み script (now_doing_done) of the まだのこと window.
+        public string Reminder, Done;
         // now_doing_ai_done=on: the tray app writes finished AI work to the 日中ログ, except work in these folders.
         public bool AiDone;
         public string[] AiDoneExclude = new string[0];
@@ -63,6 +65,8 @@ namespace AIUsageManager
                 else if (key == "now_doing_after") settings.After = value;
                 else if (key == "now_doing_list") settings.List = value;
                 else if (key == "now_doing_workdir") settings.Workdir = value;
+                else if (key == "now_doing_reminder") settings.Reminder = value;
+                else if (key == "now_doing_done") settings.Done = value;
                 else if (key == "now_doing_ai_done") settings.AiDone = value == "on";
                 else if (key == "now_doing_ai_done_detail") settings.AiDoneDetail = value == "on";
                 else if (key == "now_doing_ai_done_exclude")

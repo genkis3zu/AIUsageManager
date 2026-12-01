@@ -172,6 +172,7 @@ internal static partial class Tests
         RunNowDoingActionTests();
         RunAiDoneTests();
         RunAiDoneDetailTests();
+        RunReminderTests();
         Console.WriteLine(string.Format("RESULT {0} passed, {1} failed", passed, failed));
         return failed==0 ? 0 : 1;
     }

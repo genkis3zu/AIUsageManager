@@ -169,12 +169,13 @@ internal static partial class Tests
         });
         Check("Saving the theme, notice and waiting choices keeps the now_doing_ lines", () => {
             string ini = Path.Combine(dir, "settings.ini");
-            File.WriteAllText(ini, "theme=light\r\nnow_doing_note=C:\\N\\{yyyy-MM-dd} - 日誌.md\r\nnow_doing_heading=## 📝 日中ログ\r\nnow_doing_before=📎 **今日の生成物**\r\n", new UTF8Encoding(false));
+            File.WriteAllText(ini, "theme=light\r\nnow_doing_note=C:\\N\\{yyyy-MM-dd} - 日誌.md\r\nnow_doing_heading=## 📝 日中ログ\r\nnow_doing_before=📎 **今日の生成物**\r\nnow_doing_reminder=python r.py\r\nnow_doing_done=python d.py\r\n", new UTF8Encoding(false));
             var themes = new ThemeSettings(ini);
             Assert(themes.Save(ThemeMode.Dark) && themes.SaveNotifications(NotificationMode.Off) && themes.SaveWaiting(WaitingNoticeMode.Frequent));
             Assert(themes.Load() == ThemeMode.Dark && themes.LoadNotifications() == NotificationMode.Off && themes.LoadWaiting() == WaitingNoticeMode.Frequent);
             var s = NowDoingSettings.Load(ini);
             Assert(s.Note == "C:\\N\\{yyyy-MM-dd} - 日誌.md" && s.Heading == "## 📝 日中ログ" && s.Before == "📎 **今日の生成物**");
+            Assert(s.Reminder == "python r.py" && s.Done == "python d.py");
             string saved = File.ReadAllText(ini);
             Assert(saved.Split(new[] { "theme=" }, StringSplitOptions.None).Length == 2 && saved.Split(new[] { "now_doing_note=" }, StringSplitOptions.None).Length == 2);
         });
