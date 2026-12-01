@@ -365,13 +365,24 @@ test('a timer left from an earlier start does not end a later start early', asyn
   assert.ok(h.images('k1').at(-1).includes('起動中'));
 });
 const NOW = ID + '.nowdoing';
-test('the いまやってること key shows its fixed picture and does not read the tray app or start it', async () => {
-  const h = harness({ reads: [{ kind: 'absent' }, { kind: 'absent' }] });
-  await h.plugin.handle(appear('n1', NOW));
+test('the いまやってること key reads the shared data but never starts the tray app', async () => {
+  const h = harness({ reads: [{ kind: 'absent' }, { kind: 'absent' }, { kind: 'absent' }, { kind: 'absent' }] });
+  await globals(h);
+  await h.plugin.handle(appear('n1', NOW)); await h.plugin.poll();
   const svg = h.images('n1').at(-1);
   assert.ok(svg.includes('📝') && svg.includes('いま') && svg.includes('やってること'));
-  assert.doesNotMatch(svg, /%|未接続|読み込み中/);
-  assert.equal(h.reads(), 0); assert.deepEqual(h.timers.intervals, []); assert.deepEqual(h.launches, []); assert.deepEqual(h.settings('n1'), []);
+  assert.doesNotMatch(svg, /%|未接続|読み込み中|起動中/);
+  assert.ok(h.reads() >= 1); assert.deepEqual(h.launches, []); assert.deepEqual(h.settings('n1'), []);
+  // A usage key shown later in the first minute still starts the tray app once, as before.
+  await h.plugin.handle(appear('k1')); await h.plugin.poll();
+  assert.deepEqual(h.launchArgs, [['--background']]);
+});
+const snapWith = nowDoing => JSON.stringify({ ...JSON.parse(SNAP), nowDoing });
+test('the いまやってること key shows the last record from the tray app', async () => {
+  const h = harness({ reads: [{ kind: 'ok', json: snapWith({ time: '14:05', text: '見積の表を直している', at: new Date(1000 - 12 * 60000).toISOString() }) }] });
+  await h.plugin.handle(appear('n1', NOW));
+  const svg = h.images('n1').at(-1);
+  assert.ok(svg.includes('📝 12分前') && svg.includes('見積の表を'));
 });
 test('pressing the いまやってること key starts the app with --now-doing and shows ✓, short or long', async () => {
   const h = harness();
@@ -403,10 +414,12 @@ test('the いまやってること key without a usable app shows アプリの�
     assert.ok(h.sent.some(s => s[0] === 'alert')); assert.ok(!h.sent.some(s => s[0] === 'ok'));
   }
 });
-test('polling stops when only いまやってること keys are left', async () => {
+test('polling goes on while an いまやってること key is shown', async () => {
   const h = harness();
   await h.plugin.handle(appear('k1')); await h.plugin.handle(appear('n1', NOW));
   await h.plugin.handle({ event: 'willDisappear', context: 'k1' });
+  assert.equal(h.timers.intervals[0].cleared, false);
+  await h.plugin.handle({ event: 'willDisappear', context: 'n1' });
   assert.equal(h.timers.intervals[0].cleared, true);
 });
 test('the start when Stream Deck starts waits for the global settings and uses the app path set by hand', async () => {
@@ -624,9 +637,11 @@ test('with no reminder list yet, the first failure shows its reason', async () =
   await remAppear(h);
   assert.equal(shown(h.images('r1').at(-1)), '今日の日誌がまだありません');
 });
-test('polling stops when only いまやってること and reminder keys are left', async () => {
+test('polling stops when only reminder keys are left', async () => {
   const h = harness({ runs: [list('a')] });
   await h.plugin.handle(appear('k1')); await h.plugin.handle(appear('n1', NOW)); await remAppear(h);
   await h.plugin.handle({ event: 'willDisappear', context: 'k1' });
+  assert.equal(h.timers.intervals.find(t => t.ms === 5000).cleared, false);
+  await h.plugin.handle({ event: 'willDisappear', context: 'n1' });
   assert.equal(h.timers.intervals.find(t => t.ms === 5000).cleared, true);
 });

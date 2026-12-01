@@ -65,9 +65,22 @@ function waitingView(connection, now) {
   return { ...base, kind: 'waiting', count: waits.length, top, finished: items.length - waits.length, unreadable: unreadable.map(u => u.service), tone };
 }
 
-// The いまやってること key always shows the same picture; it shows no usage values.
-function nowDoingView() {
-  return { title: '', kind: 'nowdoing', message: '', caption: '', tone: 'muted', bars: [] };
+// The いまやってること key: the last 📝 record the tray app found in today's diary and how long ago it was (yellow from
+// 60 minutes), or 今日はまだ; its fixed picture when the tray app is not there or sends nothing.
+const STALE_MINUTES = 60;
+function elapsedText(minutes) {
+  if (minutes <= 0) return 'いま';
+  if (minutes < 60) return `${minutes}分前`;
+  return `${Math.floor(minutes / 60)}時間${minutes % 60}分前`;
+}
+function nowDoingView(connection, now) {
+  const fixed = { title: '', kind: 'nowdoing', message: '', caption: '', tone: 'muted', bars: [] };
+  const last = connection && connection.status === 'connected' && connection.snapshot ? connection.snapshot.nowDoing : null;
+  if (!last) return fixed;
+  const base = { ...fixed, kind: 'lines', time: '', icon: '' };
+  if (last.none) return { ...base, head: '📝', text: '今日はまだ', tone: 'muted' };
+  const minutes = Math.floor((now - Date.parse(last.at)) / 60000);
+  return { ...base, head: '📝 ' + elapsedText(minutes), text: last.text, tone: minutes >= STALE_MINUTES ? 'warning' : 'normal' };
 }
 
 const REMINDER_WORDS = { loading: '読み込み中', unset: 'キーの設定で命令と作業フォルダーを入れてください', empty: 'まだのことはありません' };
@@ -234,7 +247,7 @@ function renderKey(view, settings) {
   let body;
   if (view.kind === 'status') body = statusBody(view, palette);
   else if (view.kind === 'waiting') body = waitingBody(view, palette);
-  else if (view.kind === 'reminder') body = reminderBody(view, palette);
+  else if (view.kind === 'reminder' || view.kind === 'lines') body = reminderBody(view, palette);
   else if (view.kind === 'nowdoing') body = text(72, 62, '📝', 40, palette.text) + text(72, 98, 'いま', 18, palette.text, 700) + text(72, 124, 'やってること', 18, palette.text, 700);
   else if (view.kind !== 'usage') body = text(72, 86, view.message, view.message.length > 6 ? 14 : 18, view.kind === 'loading' ? palette.muted : palette.text, 700);
   else {

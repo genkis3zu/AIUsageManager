@@ -367,3 +367,39 @@ test('cutting a long reminder text never splits an emoji', () => {
   assert.doesNotMatch(svg, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   assert.doesNotMatch(svg, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
 });
+
+// The いまやってること key: the last record from the tray app and how long ago it was.
+const { nowDoingView } = require('../src/render');
+const NOW_AT = Date.parse('2026-12-01T06:00:00Z');
+const withRecord = nowDoing => nextConnection(initialConnection(), { kind: 'ok', json: JSON.stringify({ ...JSON.parse(snap()), nowDoing }) });
+const ago = minutes => ({ time: '14:05', text: '見積の表を直している', at: new Date(NOW_AT - minutes * 60000).toISOString() });
+const lines15 = svg => [...svg.matchAll(/<text [^>]*font-size="15"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+test('the いまやってること key shows the last record and how long ago', () => {
+  const svg = renderKey(nowDoingView(withRecord(ago(12)), NOW_AT), GREEN);
+  assert.ok(svg.includes('📝 12分前') && lines15(svg).join('').startsWith('見積の表を'));
+  assert.ok(!svg.includes('#f5c24c'));
+});
+test('60 minutes without a record turns the いまやってること key yellow', () => {
+  assert.ok(!renderKey(nowDoingView(withRecord(ago(59)), NOW_AT), GREEN).includes('#f5c24c'));
+  assert.ok(renderKey(nowDoingView(withRecord(ago(60)), NOW_AT), GREEN).includes('stroke="#f5c24c"'));
+  assert.ok(renderKey(nowDoingView(withRecord(ago(95)), NOW_AT), GREEN).includes('📝 1時間35分前'));
+});
+test('a record in the future reads いま on the いまやってること key', () => {
+  const svg = renderKey(nowDoingView(withRecord(ago(-5)), NOW_AT), GREEN);
+  assert.ok(svg.includes('>📝 いま<') && !svg.includes('分前'));
+});
+test('今日はまだ is grey and never yellow on the いまやってること key', () => {
+  const svg = renderKey(nowDoingView(withRecord({ none: true }), NOW_AT), GREEN);
+  assert.ok(lines15(svg).join('') === '今日はまだ' && svg.includes('>📝<') && !svg.includes('#f5c24c'));
+});
+test('no connection or no nowDoing keeps the fixed いまやってること picture', () => {
+  for (const connection of [initialConnection(), { status: 'disconnected', snapshot: null, failures: 0 }, withRecord(undefined), withRecord({ time: '9:00', text: 'x', at: 'y' })]) {
+    const svg = renderKey(nowDoingView(connection, NOW_AT), GREEN);
+    assert.ok(svg.includes('いま') && svg.includes('やってること') && !svg.includes('分前'), JSON.stringify(connection.status));
+  }
+});
+test('the いまやってること key escapes and cuts the record text', () => {
+  assert.ok(renderKey(nowDoingView(withRecord({ ...ago(1), text: 'a < b & "c"' }), NOW_AT), GREEN).includes('a &lt; b &amp; &quot;c&quot;'));
+  const cut = lines15(renderKey(nowDoingView(withRecord({ ...ago(1), text: 'あ'.repeat(60) }), NOW_AT), GREEN));
+  assert.equal(cut.length, 3); assert.ok(cut[2].endsWith('…'));
+});

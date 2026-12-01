@@ -36,7 +36,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
     const key = keys.get(context);
     if (!key) return;
     // The いまやってること and リマインダー keys do not depend on the tray app, so they show nothing of its start.
-    const view = key.notice ? message(key, key.notice) : key.nowDoing ? nowDoingView() : key.reminder ? reminderView(reminderState(context)) :
+    const view = key.notice ? message(key, key.notice) : key.nowDoing ? nowDoingView(connection, now()) : key.reminder ? reminderView(reminderState(context)) :
       starting ? message(key, '起動中') :
       key.status ? statusView(connection) : key.waiting ? waitingView(connection, now()) : keyView(key.service, connection, key.settings, now());
     if (!key.notice && !starting) key.needsLogin = view.needsLogin === true;
@@ -106,8 +106,9 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
       renderAll();
       // When Stream Deck starts (usually at sign-in) without the tray app, start it once in the background.
       // Polling begins when a key first appears, so a key shown later (another page, a folder) does not start it:
-      // the user may have closed the tray app on purpose. A key press still starts it.
-      if (!startChecked && connection.status !== 'loading') {
+      // the user may have closed the tray app on purpose. A key press still starts it. The いまやってること key reads the
+      // values too but never starts the tray app, so the check waits for a key that may.
+      if (!startChecked && connection.status !== 'loading' && [...keys.values()].some(k => !k.nowDoing && !k.reminder)) {
         startChecked = true;
         startWanted = connection.status === 'disconnected';
         await autoStart();
@@ -211,10 +212,12 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
     switch (event) {
       case 'willAppear': {
         const service = ACTIONS[message.action];
-        // The いまやってること key needs no values from the tray app, so it does not start polling (or the tray app).
+        // The いまやってること key reads the tray app's values for its last record (its picture stays fixed without them),
+        // but never starts the tray app.
         if (message.action === NOW_DOING_ACTION) {
           keys.set(context, { service: null, title: '', nowDoing: true, settings: STATUS_SETTINGS, notice: null, lastImage: null, pressedAt: null });
           render(context);
+          if (!interval) { interval = timers.setInterval(() => { background(poll()); }, POLL_MS); await poll(); }
           return;
         }
         // The リマインダー key runs the user's script itself and does not poll (or start) the tray app either.
@@ -246,7 +249,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
       case 'willDisappear':
         stopReminder(context);
         keys.delete(context);
-        if (interval && ![...keys.values()].some(k => !k.nowDoing && !k.reminder)) { timers.clearInterval(interval); interval = null; }
+        if (interval && ![...keys.values()].some(k => !k.reminder)) { timers.clearInterval(interval); interval = null; }
         return;
       case 'didReceiveSettings': {
         const key = keys.get(context);

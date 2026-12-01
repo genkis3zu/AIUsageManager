@@ -87,6 +87,21 @@ Claude Code（デスクトップアプリ・VS Code）とCodex（ChatGPT/Codex�
 📝 入れた文
 ```
 
+**キーの表示**（トレイアプリが動いていて、`settings.ini` に `now_doing_note` があるとき）
+
+```
+┌──────────┐        ┌──────────┐
+│ 📝 12分前  │        │ 📝 1時間35分前│ ← 枠と上の行が黄色
+│ 見積の表を │        │ 見積の表を │
+│ 直している │        │ 直している │
+└──────────┘        └──────────┘
+```
+
+- トレイアプリが30秒ごとに今日の日誌を読み、日中ログの最後の 📝 の記録（開始の時刻がいちばん遅いもの）と、それから何分たったかをキーに出します。窓で書いてからキーが変わるまで、30秒ほどかかることがあります。
+- 60分以上たつと、上の行と枠が黄色になります。
+- 今日まだ記録がないときは、灰色で「📝 今日はまだ」と出します（黄色にはなりません）。
+- トレイアプリが動いていないときや、`now_doing_note` がないときは、今までどおり「📝 いま やってること」の絵です。押せば窓は開き、トレイアプリは起動しません。
+
 **使わない機能は動きません。** 初めの状態（`settings.ini` に何も書かない）では、この窓は日中ログに1行書くだけです。ほかの機能は、下の表のキーを書いたときだけ動きます。
 
 | 機能 | 動かすときに書くキー | 書かないとき |
@@ -367,7 +382,7 @@ Claude Code（デスクトップアプリ・VS Code）とCodex（ChatGPT/Codex�
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\package-streamdeck.ps1
    ```
 
-2. できた `dist\AIUsageManager-<版>-streamdeck.streamDeckPlugin`（例 `AIUsageManager-1.6.0-streamdeck.streamDeckPlugin`）をダブルクリックし、Stream Deckに追加します。
+2. できた `dist\AIUsageManager-<版>-streamdeck.streamDeckPlugin`（例 `AIUsageManager-1.7.0-streamdeck.streamDeckPlugin`）をダブルクリックし、Stream Deckに追加します。
 
    Stream Deckは、すでに入っているものと同じ版番号のファイルを入れ直しても更新しません（ログには「AlreadyInstalled」と記録されます）。プラグインを更新するときは、`streamdeck/manifest.json` の `Version` を上げてから作り直すか、Stream Deckの設定 →「プラグイン」で一度アンインストールしてから入れてください。
 3. 「AI Usage Manager」の一覧から、キーをボタンへ置きます。
