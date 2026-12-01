@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace AIUsageManager
 {
@@ -39,12 +40,16 @@ namespace AIUsageManager
             }
         }
 
+        // A time the key can show: half-width HH:MM, 00:00 to 23:59. The diary's own reading also takes other digits
+        // (full-width ones typed with the IME), which are skipped here rather than read.
+        static readonly Regex ShownTime = new Regex(@"^([01][0-9]|2[0-3]):[0-5][0-9]$", RegexOptions.CultureInvariant);
+
         // The record with the latest start time; on a tie the later one in the file.
         public static NowDoingLast Last(IList<NowDoingRecord> records, DateTime day)
         {
             NowDoingRecord best = null;
             foreach (NowDoingRecord record in records ?? new NowDoingRecord[0])
-                if (best == null || string.CompareOrdinal(record.Time, best.Time) >= 0) best = record;
+                if (record.Time != null && ShownTime.IsMatch(record.Time) && (best == null || string.CompareOrdinal(record.Time, best.Time) >= 0)) best = record;
             if (best == null) return new NowDoingLast { None = true, Day = day };
             int hour = int.Parse(best.Time.Substring(0, 2), CultureInfo.InvariantCulture), minute = int.Parse(best.Time.Substring(3, 2), CultureInfo.InvariantCulture);
             return new NowDoingLast { Time = best.Time, Text = Clean(best.Text), At = new DateTimeOffset(day.AddHours(hour).AddMinutes(minute)), Day = day };

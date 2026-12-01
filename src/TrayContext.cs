@@ -201,6 +201,8 @@ namespace AIUsageManager
                 latestNowDoing=next;
                 if(!SameNowDoing(previous,next))PublishSnapshot();
             }
+            // Like the 対応待ち reading, a failed read keeps what the key shows; it never reaches the user as an error.
+            catch(Exception) { }
             finally{readingNowDoing=false;}
         }
         static bool SameNowDoing(NowDoingLast a,NowDoingLast b)
