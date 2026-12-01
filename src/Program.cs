@@ -48,6 +48,8 @@ namespace AIUsageManager
         {
             // The いまやってること window is its own short process: it neither needs nor touches the tray app.
             if(args.Length==1&&(args[0]==NowDoingNote.Argument||args[0]==NowDoingNote.TapArgument)) {NowDoingForm.Run(args[0]==NowDoingNote.TapArgument);return;}
+            // The まだのこと window (the tray menu, or the Stream Deck リマインダー key's long press with the diary).
+            if(args.Length==1&&(args[0]==ReminderNote.Argument||args[0]==ReminderNote.NoteArgument)) {ReminderForm.Run(args[0]==ReminderNote.NoteArgument);return;}
             if(args.Length==1&&args[0]=="--obsidian-data") {
                 string json=UsageSnapshot.Disconnected();
                 try {json=SnapshotClient.ReadAsync(SnapshotServer.CurrentName()).GetAwaiter().GetResult();}catch { }

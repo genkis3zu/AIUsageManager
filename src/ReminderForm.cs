@@ -308,6 +308,62 @@ namespace AIUsageManager
         }
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        // One まだのこと window per user; a second start brings it forward through the signal instead of opening another.
+        internal static string MutexName(string sid) { return "Local\\AIUsageManager.Reminder." + sid; }
+        internal static string ShowEventName(string sid) { return "Local\\AIUsageManager.Reminder.Show." + sid; }
+
+        // Runs `AIUsageManager.exe --reminder` (the tray menu) or `--reminder-note` (the Stream Deck key's long press, which
+        // first opens today's diary in Obsidian), separate from the tray app.
+        public static void Run(bool openNote)
+        {
+            string user;
+            using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent()) user = identity.User.Value;
+            string folder = AppDomain.CurrentDomain.BaseDirectory;
+            NowDoingSettings settings = NowDoingSettings.Load(Path.Combine(folder, "settings.ini"));
+            string backup = NowDoingNote.BackupPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            ReminderActions actions = Build(settings, backup, folder, () => DateTime.Now);
+            if (openNote && !string.IsNullOrEmpty(settings.Note))
+            {
+                string note = NowDoingNote.NotePath(settings.Note, DateTime.Now);
+                if (note != null) actions.OpenNote(note);
+            }
+            bool created;
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName(user)))
+            using (var mutex = new Mutex(true, MutexName(user), out created))
+            {
+                if (!created)
+                {
+                    // This process was started by a key press or the tray menu, so it may let the open window come forward.
+                    AllowSetForegroundWindow(-1);
+                    show.Set();
+                    return;
+                }
+                try
+                {
+                    Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+                    using (var form = new ReminderForm(actions, ThemePalette.Resolve(ThemeSettings.Default().Load())))
+                    {
+                        RegisteredWaitHandle waiting = ThreadPool.RegisterWaitForSingleObject(show, (state, timedOut) =>
+                        {
+                            // Also an ObjectDisposedException (a kind of InvalidOperationException) once the window is closed.
+                            try { form.BeginInvoke((Action)form.ComeForward); }
+                            catch (InvalidOperationException) { }
+                        }, null, Timeout.Infinite, false);
+                        try { Application.Run(form); }
+                        finally { waiting.Unregister(null); }
+                    }
+                }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+        void ComeForward()
+        {
+            if (IsDisposed) return;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            ForegroundWindow.Bring(Handle, false);
+        }
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+
         // What the window can do with these settings: no list without now_doing_reminder, no 済み without now_doing_done.
         // The diary is decided again from the day at every reading, so a window left open past midnight reads the new day.
         internal static ReminderActions Build(NowDoingSettings settings, string backup, string appFolder, Func<DateTime> now)

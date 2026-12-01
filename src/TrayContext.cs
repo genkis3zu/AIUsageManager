@@ -101,6 +101,8 @@ namespace AIUsageManager
             warnStartup=startupWarning??(text=>tray.ShowBalloonTip(8000,"サインイン時の起動",text,ToolTipIcon.Warning));
             menu.Items.Add("使用量を表示",null,(s,e)=>ShowPopup());
             menu.Items.Add("更新",null,async (s,e)=>await RefreshUsage(true));
+            // The まだのこと window, only for someone who has set up the reminder script.
+            if(nowDoing!=null&&nowDoing.Reminder!=null)menu.Items.Add("まだのこと",null,(s,e)=>OpenReminder());
             foreach(string name in LoginServices) { string serviceName=name;loginMenu.DropDownItems.Add(name+" にログイン",null,async(s,e)=>await Login(serviceName)); }
             menu.Items.Add(loginMenu);
             AddThemeChoice("Windowsに合わせる",ThemeMode.System);
@@ -434,6 +436,18 @@ namespace AIUsageManager
             }
             catch(System.ComponentModel.Win32Exception) { tray.ShowBalloonTip(4000,"いまやってること","窓を開けませんでした。",ToolTipIcon.Warning); }
             catch(InvalidOperationException) { tray.ShowBalloonTip(4000,"いまやってること","窓を開けませんでした。",ToolTipIcon.Warning); }
+        }
+        // Opens the まだのこと window as its own process, the same way as the いまやってること window.
+        void OpenReminder()
+        {
+            if(exiting)return;
+            try
+            {
+                using(var process=Process.Start(new ProcessStartInfo(Application.ExecutablePath,ReminderNote.Argument){UseShellExecute=false}))
+                    if(process!=null)AllowSetForegroundWindow(process.Id);
+            }
+            catch(System.ComponentModel.Win32Exception) { tray.ShowBalloonTip(4000,"まだのこと","窓を開けませんでした。",ToolTipIcon.Warning); }
+            catch(InvalidOperationException) { tray.ShowBalloonTip(4000,"まだのこと","窓を開けませんでした。",ToolTipIcon.Warning); }
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
         protected override void ExitThreadCore()

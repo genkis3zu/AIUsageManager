@@ -125,6 +125,15 @@ internal static class UiTests
         }
         using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
         {
+            var with=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse("now_doing_reminder=python r.py\n"));
+            var without=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse(""));
+            Func<TrayContext,bool> has=t=>Field<ContextMenuStrip>(t,"menu").Items.Cast<ToolStripItem>().Any(i=>i.Text=="まだのこと");
+            Assert(has(with)&&!has(without),"The tray menu has まだのこと only when now_doing_reminder is set");
+            with.ExitThread();without.ExitThread();
+        }
+        Assert(ReminderForm.MutexName("S-1")==@"Local\AIUsageManager.Reminder.S-1"&&ReminderForm.ShowEventName("S-1")==@"Local\AIUsageManager.Reminder.Show.S-1","The まだのこと window is kept to one per user, with its own signal to come forward");
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
+        {
             var tray=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse("now_doing_ai_done=on\n"));
             Assert(Field<AiDoneLog>(tray,"aiDone")!=null&&Field<AiDoneDetailLog>(tray,"aiDoneDetail")==null&&Field<DoubleTapHook>(tray,"nowDoingTap")==null,"now_doing_ai_done=on turns on only the AI done lines");
             tray.ExitThread();
