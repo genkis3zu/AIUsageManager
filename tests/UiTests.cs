@@ -125,6 +125,14 @@ internal static class UiTests
         }
         using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
         {
+            var reading=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse("now_doing_note=C:\\N\\{yyyy-MM-dd}.md\n"));
+            var quiet=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse(""));
+            var timer=Field<System.Windows.Forms.Timer>(reading,"nowDoingTimer");
+            Assert(timer.Interval==30000&&timer.Enabled&&!Field<System.Windows.Forms.Timer>(quiet,"nowDoingTimer").Enabled,"The tray app reads the diary every 30 s only with now_doing_note");
+            reading.ExitThread();quiet.ExitThread();
+        }
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
+        {
             var with=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse("now_doing_reminder=python r.py\n"));
             var without=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoing:NowDoingSettings.Parse(""));
             Func<TrayContext,bool> has=t=>Field<ContextMenuStrip>(t,"menu").Items.Cast<ToolStripItem>().Any(i=>i.Text=="まだのこと");

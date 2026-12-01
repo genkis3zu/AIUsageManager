@@ -179,7 +179,34 @@ namespace AIUsageManager
                 waitingTimer.Tick+=async(s,e)=>await ReadWaiting();waitingTimer.Start();
                 popup.BeginInvoke(new Action(async()=>await ReadWaiting()));
             }
+            // The last いまやってること record for the Stream Deck key, read from today's diary every 30 s.
+            if(nowDoing!=null&&!string.IsNullOrEmpty(nowDoing.Note)) {
+                nowDoingTimer.Tick+=async(s,e)=>await ReadNowDoing();nowDoingTimer.Start();
+                popup.BeginInvoke(new Action(async()=>await ReadNowDoing()));
+            }
             popup.BeginInvoke(new Action(async()=> { if(show)ShowPopup();await RefreshUsage(false); }));
+        }
+        readonly System.Windows.Forms.Timer nowDoingTimer=new System.Windows.Forms.Timer { Interval = 30000 };
+        NowDoingLast latestNowDoing;
+        bool readingNowDoing;
+        async Task ReadNowDoing()
+        {
+            if(readingNowDoing||exiting||nowDoing==null)return;
+            readingNowDoing=true;
+            try
+            {
+                NowDoingLast previous=latestNowDoing;
+                NowDoingLast next=await Task.Run(()=>NowDoingCurrent.Read(nowDoing,DateTime.Now,previous));
+                if(exiting)return;
+                latestNowDoing=next;
+                if(!SameNowDoing(previous,next))PublishSnapshot();
+            }
+            finally{readingNowDoing=false;}
+        }
+        static bool SameNowDoing(NowDoingLast a,NowDoingLast b)
+        {
+            if(a==null||b==null)return a==b;
+            return a.None==b.None&&a.Day==b.Day&&a.Time==b.Time&&a.Text==b.Text;
         }
         void AddThemeChoice(string label,ThemeMode mode)
         {
@@ -420,7 +447,7 @@ namespace AIUsageManager
                 if(!exiting) {nextRefresh=DateTimeOffset.Now.Add(UsageService.RefreshInterval);popup.SetRefresh(false,nextRefresh);menu.Items[1].Enabled=true;learningMenu.Enabled=true;refreshTimer.Start();}
             }
         }
-        void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting)); }
+        void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting,latestNowDoing)); }
         HotkeyWindow nowDoingKey;
         DoubleTapHook nowDoingTap;
         // Opens the いまやってること window as its own process, the same way the Stream Deck key does. Windows lets the
@@ -457,11 +484,11 @@ namespace AIUsageManager
             if(nowDoingKey!=null){nowDoingKey.Dispose();nowDoingKey=null;}
             if(nowDoingTap!=null)nowDoingTap.Dispose();
             SystemEvents.UserPreferenceChanged-=OnUserPreferenceChanged;
-            refreshTimer.Stop();displayTimer.Stop();waitingTimer.Stop();cancellation.Cancel();showWait.Unregister(null);
+            refreshTimer.Stop();displayTimer.Stop();waitingTimer.Stop();nowDoingTimer.Stop();cancellation.Cancel();showWait.Unregister(null);
             if(refreshWait!=null)refreshWait.Unregister(null);
             foreach(var wait in loginWaits)if(wait!=null)wait.Unregister(null);
             tray.Visible=false;var icon=tray.Icon;tray.Dispose();icon.Dispose();menu.Dispose();popup.Dispose();
-            refreshTimer.Dispose();displayTimer.Dispose();waitingTimer.Dispose();http.Dispose();cancellation.Dispose();base.ExitThreadCore();
+            refreshTimer.Dispose();displayTimer.Dispose();waitingTimer.Dispose();nowDoingTimer.Dispose();http.Dispose();cancellation.Dispose();base.ExitThreadCore();
         }
     }
 }

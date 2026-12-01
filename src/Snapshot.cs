@@ -22,7 +22,10 @@ namespace AIUsageManager
         // `status` (the AIの状況 line) is optional; readers that do not know it skip it.
         public static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status) { return Create(values,now,refreshing,status,null); }
         // `waiting` (the 対応待ち list) is optional like `status`; at most 8 items, names cleaned.
-        public static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting)
+        public static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting) { return Create(values,now,refreshing,status,waiting,null); }
+        // `nowDoing` (the last いまやってること record, or none yet today) is optional too; it is left out when there is
+        // nothing to show.
+        internal static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting,NowDoingLast current)
         {
             var services=new List<object>();
             foreach(string name in new[]{"Claude","Codex","Grok"}) {
@@ -42,6 +45,7 @@ namespace AIUsageManager
             if(waiting!=null)root.Add("waiting",Map("items",waiting.Items.Take(8).Select(i=>Map("service",i.Service,"place",WaitingNames.Clean(i.Place),
                 "reason",i.Reason==WaitReason.Question?"question":i.Reason==WaitReason.Confirm?"confirm":"finished","since",Date(i.Since),"app",i.App)).ToArray(),
                 "unreadable",waiting.Unreadable.Select(u=>Map("service",u.Service,"reason",u.Reason)).ToArray()));
+            if(current!=null)root.Add("nowDoing",current.None?Map("none",true):Map("time",current.Time,"text",current.Text,"at",Date(current.At)));
             return new JavaScriptSerializer().Serialize(root);
         }
     }
