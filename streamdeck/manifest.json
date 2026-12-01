@@ -1,6 +1,6 @@
 {
   "Name": "AI Usage Manager",
-  "Version": "1.5.1.0",
+  "Version": "1.6.0.0",
   "Author": "AI Usage Manager contributors",
   "Description": "AI Usage Manager（トレイアプリ）が取得したClaude・Codex・Grokの使用量と、AnthropicとOpenAIの障害情報を表示します。このプラグイン自身はインターネットに接続しません。",
   "URL": "https://github.com/genkis3zu/AIUsageManager",
@@ -73,6 +73,17 @@
       "Tooltip": "押すと小さな窓を開き、入れた1行を今日の日誌の日中ログに書きます",
       "Icon": "imgs/action",
       "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "ShowTitle": false }]
+    },
+    {
+      "UUID": "io.github.genkis3zu.aiusagemanager.reminder",
+      "Name": "リマインダー",
+      "Tooltip": "今日の日誌のまだのことを1つずつ出します。押すと次へ、長押しで「まだのこと」の窓と日誌を開きます",
+      "Icon": "imgs/action",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/reminder.html",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false,
       "States": [{ "Image": "imgs/key", "ShowTitle": false }]

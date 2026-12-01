@@ -20,7 +20,7 @@ const bundle = `'use strict';\n// AI Usage Manager Stream Deck plugin; MIT. Gene
   `const plugin=localRequire('./plugin');\nmodule.exports=plugin;\nif(require.main===module)plugin.main();\n`;
 fs.writeFileSync(path.join(output, 'bin', 'plugin.cjs'), bundle);
 
-for (const file of ['manifest.json', 'ui/settings.html', 'ui/settings.js', 'imgs/category.svg', 'imgs/action.svg', 'imgs/key.svg'])
+for (const file of ['manifest.json', 'ui/settings.html', 'ui/settings.js', 'ui/reminder.html', 'ui/reminder.js', 'imgs/category.svg', 'imgs/action.svg', 'imgs/key.svg'])
   fs.copyFileSync(path.join(source, file), path.join(output, file));
 fs.copyFileSync(path.join(root, 'assets', 'app.svg'), path.join(output, 'imgs', 'plugin.svg'));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));

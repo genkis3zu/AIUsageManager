@@ -11,7 +11,7 @@ $manifest = Get-Content -LiteralPath (Join-Path $source 'manifest.json') -Raw -E
 if ($manifest.UUID -ne 'io.github.genkis3zu.aiusagemanager' -or $manifest.Version -notmatch '^(\d+\.\d+\.\d+)\.\d+$') { throw 'Unexpected plugin identity or version.' }
 $version = $Matches[1]
 # Explicit runtime allowlist. No usage data, settings, logs or credentials.
-$allowed = @('manifest.json','bin/plugin.cjs','ui/settings.html','ui/settings.js','imgs/plugin.svg','imgs/category.svg','imgs/action.svg','imgs/key.svg','LICENSE')
+$allowed = @('manifest.json','bin/plugin.cjs','ui/settings.html','ui/settings.js','ui/reminder.html','ui/reminder.js','imgs/plugin.svg','imgs/category.svg','imgs/action.svg','imgs/key.svg','LICENSE')
 $actual = @(Get-ChildItem -LiteralPath $source -Recurse -File | ForEach-Object { $_.FullName.Substring($source.Length + 1).Replace('\','/') } | Sort-Object)
 $expected = @($allowed | Sort-Object)
 if (Compare-Object $actual $expected) { throw ('Build folder does not match the allowlist: ' + ($actual -join ', ')) }

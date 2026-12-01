@@ -2,11 +2,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, PALETTES } = require('../src/settings');
+const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, PALETTES } = require('../src/settings');
 
 const root = path.resolve(__dirname, '..', '..');
 const out = path.join(root, 'build', 'streamdeck', 'io.github.genkis3zu.aiusagemanager.sdPlugin');
-const FILES = ['manifest.json', 'bin/plugin.cjs', 'ui/settings.html', 'ui/settings.js', 'imgs/plugin.svg', 'imgs/category.svg', 'imgs/action.svg', 'imgs/key.svg', 'LICENSE'];
+const FILES = ['manifest.json', 'bin/plugin.cjs', 'ui/settings.html', 'ui/settings.js', 'ui/reminder.html', 'ui/reminder.js', 'imgs/plugin.svg', 'imgs/category.svg', 'imgs/action.svg', 'imgs/key.svg', 'LICENSE'];
 const listFiles = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? listFiles(path.join(dir, e.name)).map(f => e.name + '/' + f) : [e.name]);
 
 test('build writes exactly the plugin files', () => {
@@ -14,18 +14,21 @@ test('build writes exactly the plugin files', () => {
   execFileSync(process.execPath, [path.join(root, 'tools', 'build-streamdeck.cjs')], { cwd: root, stdio: 'pipe' });
   assert.deepEqual(listFiles(out).sort(), [...FILES].sort());
 });
-test('manifest has the plugin identity, Node 24, three usage keys, the AIの状況, 対応待ち and いまやってること keys', () => {
+test('manifest has the plugin identity, Node 24, three usage keys, the AIの状況, 対応待ち, いまやってること and リマインダー keys', () => {
   const m = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
-  assert.equal(m.UUID, 'io.github.genkis3zu.aiusagemanager'); assert.equal(m.Name, 'AI Usage Manager'); assert.equal(m.Version, '1.5.1.0');
+  assert.equal(m.UUID, 'io.github.genkis3zu.aiusagemanager'); assert.equal(m.Name, 'AI Usage Manager'); assert.equal(m.Version, '1.6.0.0');
   assert.equal(m.CodePath, 'bin/plugin.cjs'); assert.deepEqual(m.Nodejs, { Version: '24' }); assert.equal(m.SDKVersion, 2);
   assert.equal(m.Software.MinimumVersion, '7.6'); assert.deepEqual(m.OS, [{ Platform: 'windows', MinimumVersion: '10' }]);
   assert.equal(m.Icon, 'imgs/plugin'); assert.equal(m.CategoryIcon, 'imgs/category'); assert.equal(m.Category, 'AI Usage Manager');
-  assert.deepEqual(m.Actions.map(a => [a.UUID, a.Name]), [...Object.entries(ACTIONS).map(([uuid, name]) => [uuid, name + ' 使用量']), [STATUS_ACTION, 'AIの状況'], [WAITING_ACTION, '対応待ち'], [NOW_DOING_ACTION, 'いまやってること']]);
-  assert.equal(m.Actions.at(-1).UUID, 'io.github.genkis3zu.aiusagemanager.nowdoing');
-  assert.equal(m.Actions.at(-1).Tooltip, '押すと小さな窓を開き、入れた1行を今日の日誌の日中ログに書きます');
+  assert.deepEqual(m.Actions.map(a => [a.UUID, a.Name]), [...Object.entries(ACTIONS).map(([uuid, name]) => [uuid, name + ' 使用量']), [STATUS_ACTION, 'AIの状況'], [WAITING_ACTION, '対応待ち'], [NOW_DOING_ACTION, 'いまやってること'], [REMINDER_ACTION, 'リマインダー']]);
+  assert.equal(m.Actions.at(-2).UUID, 'io.github.genkis3zu.aiusagemanager.nowdoing');
+  assert.equal(m.Actions.at(-2).Tooltip, '押すと小さな窓を開き、入れた1行を今日の日誌の日中ログに書きます');
+  assert.equal(m.Actions.at(-1).UUID, 'io.github.genkis3zu.aiusagemanager.reminder');
+  assert.equal(m.Actions.at(-1).Tooltip, '今日の日誌のまだのことを1つずつ出します。押すと次へ、長押しで「まだのこと」の窓と日誌を開きます');
   for (const a of m.Actions) {
     // The AIの状況, 対応待ち and いまやってること keys have nothing to set, so they have no settings panel.
-    assert.equal(a.PropertyInspectorPath, [STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION].includes(a.UUID) ? undefined : 'ui/settings.html', a.UUID);
+    // The リマインダー key has a panel of its own for its command and work folder.
+    assert.equal(a.PropertyInspectorPath, a.UUID === REMINDER_ACTION ? 'ui/reminder.html' : [STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION].includes(a.UUID) ? undefined : 'ui/settings.html', a.UUID);
     assert.deepEqual(a.Controllers, ['Keypad']); assert.equal(a.Icon, 'imgs/action');
     assert.equal(a.SupportedInMultiActions, false); assert.equal(a.UserTitleEnabled, false); assert.deepEqual(a.States, [{ Image: 'imgs/key', ShowTitle: false }]);
   }
@@ -51,4 +54,10 @@ test('the settings panel offers every palette and loads nothing external', () =>
   const html = fs.readFileSync(path.join(out, 'ui', 'settings.html'), 'utf8'), js = fs.readFileSync(path.join(out, 'ui', 'settings.js'), 'utf8');
   for (const p of PALETTES) { assert.ok(js.includes(`'${p.id}'`), p.id); assert.ok(js.includes(`'${p.label}'`), p.label); }
   assert.doesNotMatch(html + js, /https?:\/\//);
+});
+test('the reminder settings panel loads nothing external and checks the work folder and the command length', () => {
+  const html = fs.readFileSync(path.join(out, 'ui', 'reminder.html'), 'utf8'), js = fs.readFileSync(path.join(out, 'ui', 'reminder.js'), 'utf8');
+  assert.doesNotMatch(html + js, /https?:\/\//);
+  assert.ok(html.includes('id="command"') && html.includes('id="workdir"') && html.includes('src="reminder.js"'));
+  assert.ok(js.includes('フルパスを入力してください') && js.includes('命令は1024文字までです'));
 });
