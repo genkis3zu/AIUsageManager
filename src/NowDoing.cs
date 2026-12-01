@@ -120,8 +120,10 @@ namespace AIUsageManager
         // Ctrl+Enter: the whole text goes to Claudian (at most 4000 characters) and the 日中ログ gets the first 80.
         public const int MaxSendLength = 4000, SendHeadLength = 80;
         public const string Mark = "📝";
-        static readonly Regex Record = new Regex(@"^\[(\d{2}):(\d{2})", RegexOptions.CultureInvariant);
-        static readonly Regex Stamp = new Regex(@"^\[(\d{2}:\d{2})(?:-\d{2}:\d{2})?\]\s*(.*)$", RegexOptions.CultureInvariant);
+        // A record starts with half-width HH:MM from 00:00 to 23:59. Not \d: it also takes full-width digits typed with
+        // the IME ([１４:０５]), which int.Parse cannot read. Such a line, like [24:00], is ordinary text.
+        static readonly Regex Record = new Regex(@"^\[([01][0-9]|2[0-3]):([0-5][0-9])", RegexOptions.CultureInvariant);
+        static readonly Regex Stamp = new Regex(@"^\[((?:[01][0-9]|2[0-3]):[0-5][0-9])(?:-[0-9]{2}:[0-9]{2})?\]\s*(.*)$", RegexOptions.CultureInvariant);
         static readonly Regex Field = new Regex(@"\{([^{}]+)\}", RegexOptions.CultureInvariant);
 
         public static string Message(NowDoingFailure failure, NowDoingSettings settings)
