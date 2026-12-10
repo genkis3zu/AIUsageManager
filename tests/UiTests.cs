@@ -874,7 +874,7 @@ internal static class UiTests
                     Assert(UsageRow.GroupExtra(quota)==44&&UsageRow.GroupExtra(ServiceUsage.Empty("Claude",""))==0&&UsageRow.Caption(quota.Windows[1],2)=="週"&&agyRow.AccessibleName.Contains("週（Gemini） 96%")&&agyRow.AccessibleName.Contains("5時間（Claude・GPT） 0% 未使用"),"A row with two model groups paints one line for each and names all its windows");
                 }
                 context=new TrayContext(false,agyShow,agySource,new ThemeSettings(Path.Combine(agyFixture,"settings.ini")),new FakeLogin(),null,text=>agyNotices.Add(text),agySnapshots,null,antigravitySource:(token,byHand)=>{agyByHand.Add(byHand);return agyPending.Task;});
-                var agyPopup=Field<PopupForm>(context,"popup");var agyRefresh=Field<Button>(agyPopup,"refresh");
+                var agyPopup=Field<PopupForm>(context,"popup");var agyRefresh=Field<Button>(agyPopup,"refresh");var agyUpdate=Field<ContextMenuStrip>(context,"menu").Items[1];
                 Func<UsageRow[]> agyRows=()=>Field<UsageRow[]>(agyPopup,"rows");
                 Func<ServiceUsage[]> three=()=>{var value=ServiceUsage.Empty("Codex","");value.Windows[0].Percent=41;return new[]{ServiceUsage.Empty("Claude",""),value,ServiceUsage.Empty("Grok","")};};
                 Assert(Pump(()=>agySource.Calls==1),"Tray with Antigravity starts its first refresh");
@@ -885,10 +885,10 @@ internal static class UiTests
                 Assert(agyNotices.Count==1&&agyNotices[0].Contains("Antigravity")&&agyRows()[3].AccessibleDescription.Contains("週（Claude・GPT）：使用量96%"),"High Antigravity usage is announced and shown");
                 Assert(!Field<string>(agySnapshots,"latest").Contains("Antigravity"),"Installed plugins still get three services");
                 var agyTask=new TaskCompletionSource<ServiceUsage>();agyTask.SetException(new InvalidOperationException("x"));agyPending=agyTask;
-                agyRefresh.PerformClick();Assert(Pump(()=>agySource.Calls==2)&&agyByHand[1],"Refresh by hand also reads Antigravity by hand");
+                agyUpdate.PerformClick();Assert(Pump(()=>agySource.Calls==2)&&agyByHand[1],"Refresh by hand also reads Antigravity by hand");
                 agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==4&&agyRows()[1].AccessibleName.Contains("41%"),"A problem with Antigravity leaves every row as it was");
                 agyPending=new TaskCompletionSource<ServiceUsage>();agyPending.SetResult(null);
-                agyRefresh.PerformClick();Assert(Pump(()=>agySource.Calls==3),"Third refresh with Antigravity starts");
+                agyUpdate.PerformClick();Assert(Pump(()=>agySource.Calls==3),"Third refresh with Antigravity starts");
                 agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==3&&agyPopup.Height<=Screen.FromControl(agyPopup).WorkingArea.Height,"The row goes away when the Antigravity CLI is removed");
                 context.ExitThread();context=null;agySnapshots.Dispose();
             }
