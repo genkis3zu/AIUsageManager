@@ -41,23 +41,39 @@ function parseNowDoing(v) {
   if(typeof v.time!=='string' || !NOW_DOING_TIME.test(v.time) || typeof v.text!=='string' || !v.text.trim() || !date(v.at)) return null;
   return {time:v.time,text:text(v.text,100),at:v.at};
 }
+// One window's values; a wrong label, short label or span makes it unusable.
+const validWindow = (w, label) => !!w && typeof w==='object' && typeof w.label==='string' && label.test(w.label) && typeof w.shortLabel==='string' && w.shortLabel.length>=1 && Array.from(w.shortLabel).length<=24 && ['5h','week'].includes(w.span);
+function readWindow(w) {
+  const a=w.alert, p=w.pace;
+  return {label:w.label,shortLabel:w.shortLabel,span:w.span,percent:typeof w.percent==='number' && Number.isFinite(w.percent) && w.percent>=0 && w.percent<=100000 ? w.percent : null,resetsAt:date(w.resetsAt),pace:p && typeof p==='object'?{summary:text(p.summary),detail:text(p.detail,700)}:null,alert:a && typeof a==='object' ? {title:text(a.title),detail:text(a.detail,700),threshold:[90,95,100].includes(a.threshold)?a.threshold:0,rapidIncrease:a.rapidIncrease===true,forecastAt:date(a.forecastAt)} : null};
+}
+// Antigravity, for its Stream Deck key: windows of groups of models (Gemini, and Claude・GPT). null: not sent (an older
+// tray app, or its CLI is not installed) or not well formed. Windows that do not fit are dropped.
+const GROUP_WINDOW_LABEL = /^(5時間|週)（.{1,24}）$/u;
+function parseAntigravity(v) {
+  if(!v || typeof v!=='object' || Array.isArray(v) || !Array.isArray(v.windows)) return null;
+  const seen=new Set(), windows=[];
+  for(const w of v.windows) {
+    if(!validWindow(w,GROUP_WINDOW_LABEL) || typeof w.group!=='string' || !w.group || Array.from(w.group).length>24 || seen.has(w.label)) continue;
+    seen.add(w.label);windows.push({...readWindow(w),group:w.group});
+  }
+  return {name:'Antigravity',plan:text(v.plan),source:text(v.source),status:text(v.status),needsLogin:false,recordedAt:date(v.recordedAt),windows:windows.slice(0,8)};
+}
 function emptyServices() { return names.map(name => ({name, plan:'', source:'', status:'', recordedAt:null, needsLogin:false, windows:[]})); }
 function parseSnapshot(json) {
   if(typeof json !== 'string' || Buffer.byteLength(json, 'utf8') > 65536) throw new Error('Invalid snapshot');
   const value=JSON.parse(json);
   if(!value || value.schemaVersion!==2 || typeof value.connected!=='boolean' || !Array.isArray(value.services)) throw new Error('Invalid snapshot');
-  if(!value.connected) return {connected:false, refreshing:false, status:null, waiting:null, nowDoing:null, services:emptyServices()};
+  if(!value.connected) return {connected:false, refreshing:false, status:null, waiting:null, nowDoing:null, antigravity:null, services:emptyServices()};
   if(value.services.length!==3 || names.some(name=>value.services.filter(s=>s?.name===name).length!==1)) throw new Error('Invalid services');
-  return {connected:true, refreshing:value.refreshing===true, status:parseStatus(value.status), waiting:parseWaiting(value.waiting), nowDoing:parseNowDoing(value.nowDoing), services:names.map(name=> {
+  return {connected:true, refreshing:value.refreshing===true, status:parseStatus(value.status), waiting:parseWaiting(value.waiting), nowDoing:parseNowDoing(value.nowDoing), antigravity:parseAntigravity(value.antigravity), services:names.map(name=> {
     const s=value.services.find(s=>s.name===name);
     if(!Array.isArray(s.windows) || s.windows.length>4) throw new Error('Invalid windows');
     const seen=new Set();
     return {name,plan:text(s.plan),source:text(s.source),status:text(s.status),needsLogin:s.needsLogin===true,recordedAt:date(s.recordedAt), windows:s.windows.map(w=> {
-      if(!w || typeof w.label!=='string' || !WINDOW_LABEL.test(w.label) || seen.has(w.label)) throw new Error('Invalid windows');
-      if(typeof w.shortLabel!=='string' || w.shortLabel.length<1 || Array.from(w.shortLabel).length>24 || !['5h','week'].includes(w.span)) throw new Error('Invalid windows');
+      if(!validWindow(w,WINDOW_LABEL) || seen.has(w.label)) throw new Error('Invalid windows');
       seen.add(w.label);
-      const a=w.alert, p=w.pace;
-      return {label:w.label,shortLabel:w.shortLabel,span:w.span,percent:typeof w.percent==='number' && Number.isFinite(w.percent) && w.percent>=0 && w.percent<=100000 ? w.percent : null,resetsAt:date(w.resetsAt),pace:p && typeof p==='object'?{summary:text(p.summary),detail:text(p.detail,700)}:null,alert:a && typeof a==='object' ? {title:text(a.title),detail:text(a.detail,700),threshold:[90,95,100].includes(a.threshold)?a.threshold:0,rapidIncrease:a.rapidIncrease===true,forecastAt:date(a.forecastAt)} : null};
+      return readWindow(w);
     })};
   })};
 }

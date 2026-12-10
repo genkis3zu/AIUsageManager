@@ -1,16 +1,17 @@
 # Stream Deckへの表示（1.1開発版）
 
-Stream Deckのキーに、Claude・Codex・Grokの使用量と、AnthropicとOpenAIの障害情報を表示します。表示する値は、トレイアプリが取得したものを受け取るだけです。**このプラグイン自身は、AIサービスにも障害情報ページにも問い合わせません。**
+Stream Deckのキーに、Claude・Codex・Grok・Antigravityの使用量と、AnthropicとOpenAIの障害情報を表示します。表示する値は、トレイアプリが取得したものを受け取るだけです。**このプラグイン自身は、AIサービスにも障害情報ページにも問い合わせません。**
 
 ## 表示と操作
 
-キーは5種類です。Stream Deckアプリの右側の一覧にある「AI Usage Manager」から、ボタンへドラッグして置きます。
+キーは6種類です。Stream Deckアプリの右側の一覧にある「AI Usage Manager」から、ボタンへドラッグして置きます。
 
 | キー | 表示するもの |
 |---|---|
 | Claude 使用量 | 取得先が返す枠（例：Ultraは週とFable、Maxは5時間・週・Fable） |
 | Codex 使用量 | 週（Plusなどは5時間も） |
 | Grok 使用量 | 週 |
+| Antigravity 使用量 | GeminiかClaude・GPTの、5時間と週（[下記](#antigravity-使用量キー)） |
 | AIの状況 | AnthropicとOpenAIの障害情報と、週の使用枠のリセット（[下記](#aiの状況キー)） |
 | 対応待ち | Claude CodeとCodexのうち、返事を待っているもの（[下記](#対応待ちキー)） |
 
@@ -22,13 +23,14 @@ Stream Deckのキーに、Claude・Codex・Grokの使用量と、AnthropicとOpe
 - **数値**：使用率（使った割合）／残り。
 - **リセットまでの時間**：表示する／しない。
 - **色**：緑・オレンジ・青・紫・ピンク・グレー。
-- 最初の設定は、縦バー・使用率・リセットまでの時間を表示、色はClaudeがオレンジ、Codex・Grokが緑です。
+- **モデル**（Antigravityのキーだけ）：Gemini／Claude・GPT。最初はGeminiです。
+- 最初の設定は、縦バー・使用率・リセットまでの時間を表示、色はClaudeがオレンジ、Codex・Grokが緑、Antigravityが青です。
 
 | 操作 | 動作 |
 |---|---|
 | 短く押す | 表示スタイルを切り替える。「要ログイン」のキーでは、そのサービスのログインを始める |
 | 0.5秒より長く押す | 色を切り替える |
-| キーを選んで下の設定画面を開く | 上の4項目と、トレイアプリの場所を変更する |
+| キーを選んで下の設定画面を開く | 上の項目と、トレイアプリの場所を変更する |
 
 キーに出る言葉の意味は次のとおりです。
 
@@ -42,6 +44,13 @@ Stream Deckのキーに、Claude・Codex・Grokの使用量と、AnthropicとOpe
 | 要ログイン | ログインが必要です。キーを短く押すと、トレイアプリがそのサービスの公式ログイン（ブラウザでの認証）を始めます |
 | 未接続 | トレイアプリが起動していません |
 | 起動中 | トレイアプリを起動し、値を待っています（Stream Deckの起動時、または「未接続」のキーを押したとき） |
+
+### 「Antigravity 使用量」キー
+
+GeminiかClaude・GPTの、5時間と週の枠を表示します。どちらを出すかは、キーの設定の「モデル」で選びます。両方見たいときは、キーを2つ置いてください。題名の左の印は、トレイの一覧のAntigravityの印と同じです。
+
+- 値を読むには、Antigravityの公式CLI（`agy`）が必要です（[データ取得仕様](data-sources.md#antigravity)）。入っていないとき、最初の取得が終わるまで、この版より前のトレイアプリのときは「未取得」と表示します。
+- まだ使っていない枠は0%だけを表示し、リセットまでの時間は出しません。
 
 ### 「AIの状況」キー
 
@@ -383,7 +392,7 @@ Claude Code（デスクトップアプリ・VS Code）とCodex（ChatGPT/Codex�
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\package-streamdeck.ps1
    ```
 
-2. できた `dist\AIUsageManager-<版>-streamdeck.streamDeckPlugin`（例 `AIUsageManager-1.7.0-streamdeck.streamDeckPlugin`）をダブルクリックし、Stream Deckに追加します。
+2. できた `dist\AIUsageManager-<版>-streamdeck.streamDeckPlugin`（例 `AIUsageManager-1.8.0-streamdeck.streamDeckPlugin`）をダブルクリックし、Stream Deckに追加します。
 
    Stream Deckは、すでに入っているものと同じ版番号のファイルを入れ直しても更新しません（ログには「AlreadyInstalled」と記録されます）。プラグインを更新するときは、`streamdeck/manifest.json` の `Version` を上げてから作り直すか、Stream Deckの設定 →「プラグイン」で一度アンインストールしてから入れてください。
 3. 「AI Usage Manager」の一覧から、キーをボタンへ置きます。

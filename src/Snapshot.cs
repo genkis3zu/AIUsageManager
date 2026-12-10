@@ -17,6 +17,20 @@ namespace AIUsageManager
         static Dictionary<string,object> Map(params object[] pairs)
         { var result=new Dictionary<string,object>();for(int i=0;i<pairs.Length;i+=2)result.Add((string)pairs[i],pairs[i+1]);return result; }
         static string Date(DateTimeOffset? value) { return value.HasValue?value.Value.ToUniversalTime().ToString("o"):null; }
+        static Dictionary<string,object> Service(ServiceUsage value,DateTimeOffset now)
+        {
+            var windows=new List<object>();
+            foreach(var window in value.Windows) {
+                var alert=UsageAlerts.ForWindow(value,window,now);
+                var pace=UsageAlerts.PaceForWindow(value,window,now);
+                var entry=Map("label",window.Label,"shortLabel",window.ShortLabel,"span",window.Span==UsageSpan.FiveHour?"5h":"week","percent",window.Percent,"resetsAt",Date(window.ResetsAt),"pace",pace==null?null:Map("summary",pace.Summary,"detail",pace.Detail),"alert",alert==null?null:Map(
+                    "title",alert.Title,"detail",alert.Detail,"threshold",alert.Threshold,"rapidIncrease",alert.RapidIncrease,"forecastAt",Date(alert.ForecastAt)));
+                if(window.Group!=null)entry.Add("group",window.Group);
+                windows.Add(entry);
+            }
+            return Map("name",value.Name,"plan",value.Plan,"source",value.Source,"status",value.Status,"needsLogin",value.NeedsLogin,
+                "recordedAt",Date(value.RecordedAt),"windows",windows);
+        }
         public static string Disconnected() { return "{\"schemaVersion\":2,\"connected\":false,\"services\":[]}"; }
         public static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing) { return Create(values,now,refreshing,null); }
         // `status` (the AIの状況 line) is optional; readers that do not know it skip it.
@@ -25,19 +39,12 @@ namespace AIUsageManager
         public static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting) { return Create(values,now,refreshing,status,waiting,null); }
         // `nowDoing` (the last いまやってること record, or none yet today) is optional too; it is left out when there is
         // nothing to show.
-        internal static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting,NowDoingLast current)
+        // `antigravity` is optional too and stays out of `services`: plugins accept exactly the three services there.
+        internal static string Create(ServiceUsage[] values,DateTimeOffset now,bool refreshing,StatusSummary status,WaitingList waiting,NowDoingLast current,ServiceUsage antigravity=null)
         {
             var services=new List<object>();
             foreach(string name in new[]{"Claude","Codex","Grok"}) {
-                var value=values.FirstOrDefault(v=>v.Name==name)??ServiceUsage.Empty(name,"");var windows=new List<object>();
-                foreach(var window in value.Windows) {
-                    var alert=UsageAlerts.ForWindow(value,window,now);
-                    var pace=UsageAlerts.PaceForWindow(value,window,now);
-                    windows.Add(Map("label",window.Label,"shortLabel",window.ShortLabel,"span",window.Span==UsageSpan.FiveHour?"5h":"week","percent",window.Percent,"resetsAt",Date(window.ResetsAt),"pace",pace==null?null:Map("summary",pace.Summary,"detail",pace.Detail),"alert",alert==null?null:Map(
-                        "title",alert.Title,"detail",alert.Detail,"threshold",alert.Threshold,"rapidIncrease",alert.RapidIncrease,"forecastAt",Date(alert.ForecastAt))));
-                }
-                services.Add(Map("name",name,"plan",value.Plan,"source",value.Source,"status",value.Status,"needsLogin",value.NeedsLogin,
-                    "recordedAt",Date(value.RecordedAt),"windows",windows));
+                services.Add(Service(values.FirstOrDefault(v=>v.Name==name)??ServiceUsage.Empty(name,""),now));
             }
             var root=Map("schemaVersion",2,"connected",true,"generatedAt",Date(now),"refreshing",refreshing,"services",services);
             if(status!=null)root.Add("status",Map("tone",status.Tone,"title",status.Title,"detail",status.Detail,"page",status.Page,"line",status.Line,
@@ -45,6 +52,7 @@ namespace AIUsageManager
             if(waiting!=null)root.Add("waiting",Map("items",waiting.Items.Take(8).Select(i=>Map("service",i.Service,"place",WaitingNames.Clean(i.Place),
                 "reason",i.Reason==WaitReason.Question?"question":i.Reason==WaitReason.Confirm?"confirm":"finished","since",Date(i.Since),"app",i.App)).ToArray(),
                 "unreadable",waiting.Unreadable.Select(u=>Map("service",u.Service,"reason",u.Reason)).ToArray()));
+            if(antigravity!=null)root.Add("antigravity",Service(antigravity,now));
             if(current!=null)root.Add("nowDoing",current.None?Map("none",true):Map("time",current.Time,"text",current.Text,"at",Date(current.At)));
             return new JavaScriptSerializer().Serialize(root);
         }

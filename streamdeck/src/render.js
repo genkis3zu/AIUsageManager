@@ -4,12 +4,16 @@ const { paletteFor } = require('./settings');
 
 const shorten = text => { const chars = Array.from(text || ''); return chars.length > 9 ? chars.slice(0, 9).join('') + '…' : chars.join(''); };
 
+// A usage key's top line: the service, or for Antigravity its mark and the group of models on show (both names do not fit).
+const heading = (service, settings) => service === 'Antigravity' ? { title: settings.group, mark: true } : { title: service };
+
 // What one key shows, decided from the shared snapshot with the same rules as the Obsidian toolbar.
 function keyView(name, connection, settings, now) {
-  const base = { title: name, kind: 'message', message: '', caption: '', tone: 'muted', bars: [], needsLogin: false };
+  const base = { ...heading(name, settings), kind: 'message', message: '', caption: '', tone: 'muted', bars: [], needsLogin: false };
   if (connection.status === 'loading') return { ...base, kind: 'loading', message: '読み込み中' };
   if (connection.status !== 'connected' || !connection.snapshot) return { ...base, message: '未接続' };
-  const service = connection.snapshot.services.find(s => s.name === name);
+  const { services, antigravity } = connection.snapshot;
+  const service = name !== 'Antigravity' ? services.find(s => s.name === name) : antigravity && { ...antigravity, windows: antigravity.windows.filter(w => w.group === settings.group) };
   if (!service) return { ...base, message: '未取得' };
   const presented = presentService(service, true, now);
   if (presented.windows.every(w => w.percent === null)) return { ...base, message: service.needsLogin ? '要ログイン' : '未取得', needsLogin: service.needsLogin === true };
@@ -21,8 +25,10 @@ function keyView(name, connection, settings, now) {
   // A key has room for three bars (Claude Max: 5時間, 週, 週（Fable）); further windows are not drawn.
   const bars = reported.slice(0, 3).map(w => {
     const value = w.percent === null ? null : settings.metric === 'remaining' ? Math.max(0, 100 - w.percent) : w.percent;
+    // Antigravity gives no reset time for a window that has not been used: there is nothing to count down to.
+    const unused = w.group !== undefined && w.percent === 0 && w.resetsAt === null;
     const tone = !w.active ? 'muted' : w.alert ? (w.percent >= 95 ? 'critical' : 'warning') : 'normal';
-    return { label: w.label, short: w.shortLabel, value, text: value === null ? '未取得' : Math.round(value) + '%', reset: settings.showReset ? w.reset : '', tone };
+    return { label: w.label, short: w.shortLabel, value, text: value === null ? '未取得' : Math.round(value) + '%', reset: settings.showReset && !unused ? w.reset : '', tone };
   });
   const caption = service.needsLogin ? '要ログイン' : presented.severity === 'muted' ? shorten(presented.state) : '';
   return { ...base, kind: 'usage', tone: presented.severity, caption, bars, needsLogin: service.needsLogin === true };
@@ -259,7 +265,8 @@ function renderKey(view, settings) {
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">' +
     `<rect width="144" height="144" rx="18" fill="${palette.background}"/>` +
-    (view.title ? text(12, 21, view.title, 15, palette.text, 700, 'start') : '') + body + '</svg>';
+    (view.mark ? `<path d="M12 20.5C16.5 20.5 15.5 9 19 9S21.5 20.5 26 20.5" fill="none" stroke="${palette.accent}" stroke-width="2" stroke-linecap="round"/>` : '') +
+    (view.title ? text(view.mark ? 31 : 12, 21, view.title, 15, palette.text, 700, 'start') : '') + body + '</svg>';
 }
 
-module.exports = { keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE };
+module.exports = { heading, keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE };

@@ -6,6 +6,7 @@
   <style>
     body { margin: 0; padding: 8px 12px; background: #2d2d2d; color: #d8d8d8; font-family: 'Segoe UI', 'Yu Gothic UI', 'Meiryo', sans-serif; font-size: 9pt; }
     .row { display: flex; align-items: center; margin: 6px 0; }
+    .row[hidden] { display: none; }
     .name { flex: none; width: 112px; color: #969696; }
     select, input[type=text] { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 3px; background: #3d3d3d; color: #d8d8d8; font: inherit; }
     .note { margin: 2px 0 8px 112px; color: #969696; font-size: 8pt; }
@@ -13,6 +14,8 @@
   </style>
 </head>
 <body>
+  <div class="row" id="groupRow" hidden><label class="name" for="group">モデル</label>
+    <select id="group"><option value="Gemini">Gemini</option><option value="Claude・GPT">Claude・GPT</option></select></div>
   <div class="row"><label class="name" for="style">表示スタイル</label>
     <select id="style"><option value="ring">リング</option><option value="vertical">縦バー</option><option value="horizontal">横バー</option></select></div>
   <div class="row"><label class="name" for="metric">数値</label>

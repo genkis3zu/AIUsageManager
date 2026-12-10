@@ -883,13 +883,13 @@ internal static class UiTests
                 agyPending.SetResult(quota);
                 Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==4&&agyRows()[3].AccessibleName.StartsWith("Antigravity")&&agyRows()[3].Top>=agyRows()[2].Bottom&&!agyByHand[0],"Antigravity follows as a fourth row");
                 Assert(agyNotices.Count==1&&agyNotices[0].Contains("Antigravity")&&agyRows()[3].AccessibleDescription.Contains("週（Claude・GPT）：使用量96%"),"High Antigravity usage is announced and shown");
-                Assert(!Field<string>(agySnapshots,"latest").Contains("Antigravity"),"Installed plugins still get three services");
+                Assert(Field<string>(agySnapshots,"latest").Contains("\"antigravity\":{")&&Field<string>(agySnapshots,"latest").Contains("\"group\":\"Gemini\""),"Antigravity is shared with Stream Deck once it has been read");
                 var agyTask=new TaskCompletionSource<ServiceUsage>();agyTask.SetException(new InvalidOperationException("x"));agyPending=agyTask;
                 agyUpdate.PerformClick();Assert(Pump(()=>agySource.Calls==2)&&agyByHand[1],"Refresh by hand also reads Antigravity by hand");
                 agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==4&&agyRows()[1].AccessibleName.Contains("41%"),"A problem with Antigravity leaves every row as it was");
                 agyPending=new TaskCompletionSource<ServiceUsage>();agyPending.SetResult(null);
                 agyUpdate.PerformClick();Assert(Pump(()=>agySource.Calls==3),"Third refresh with Antigravity starts");
-                agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==3&&agyPopup.Height<=Screen.FromControl(agyPopup).WorkingArea.Height,"The row goes away when the Antigravity CLI is removed");
+                agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==3&&!Field<string>(agySnapshots,"latest").Contains("antigravity")&&agyPopup.Height<=Screen.FromControl(agyPopup).WorkingArea.Height,"The row goes away when the Antigravity CLI is removed");
                 context.ExitThread();context=null;agySnapshots.Dispose();
             }
             // Starting at sign-in: the tray menu shows and changes the entry, which starts this app in the background.

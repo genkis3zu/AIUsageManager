@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, PALETTES } = require('../src/settings');
+const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, PALETTES, GROUPS } = require('../src/settings');
 
 const root = path.resolve(__dirname, '..', '..');
 const out = path.join(root, 'build', 'streamdeck', 'io.github.genkis3zu.aiusagemanager.sdPlugin');
@@ -14,9 +14,9 @@ test('build writes exactly the plugin files', () => {
   execFileSync(process.execPath, [path.join(root, 'tools', 'build-streamdeck.cjs')], { cwd: root, stdio: 'pipe' });
   assert.deepEqual(listFiles(out).sort(), [...FILES].sort());
 });
-test('manifest has the plugin identity, Node 24, three usage keys, the AIの状況, 対応待ち, いまやってること and リマインダー keys', () => {
+test('manifest has the plugin identity, Node 24, four usage keys, the AIの状況, 対応待ち, いまやってること and リマインダー keys', () => {
   const m = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
-  assert.equal(m.UUID, 'io.github.genkis3zu.aiusagemanager'); assert.equal(m.Name, 'AI Usage Manager'); assert.equal(m.Version, '1.7.0.0');
+  assert.equal(m.UUID, 'io.github.genkis3zu.aiusagemanager'); assert.equal(m.Name, 'AI Usage Manager'); assert.equal(m.Version, '1.8.0.0');
   assert.equal(m.CodePath, 'bin/plugin.cjs'); assert.deepEqual(m.Nodejs, { Version: '24' }); assert.equal(m.SDKVersion, 2);
   assert.equal(m.Software.MinimumVersion, '7.6'); assert.deepEqual(m.OS, [{ Platform: 'windows', MinimumVersion: '10' }]);
   assert.equal(m.Icon, 'imgs/plugin'); assert.equal(m.CategoryIcon, 'imgs/category'); assert.equal(m.Category, 'AI Usage Manager');
@@ -49,6 +49,12 @@ test('the bundle has no network or credential access', () => {
   assert.ok(sockets.length > 0 && sockets.every(s => s.startsWith('ws://127.0.0.1:')), sockets.join(' '));
   // node:net is used only for the named pipe (connect with a path, never host/port).
   assert.ok(!/host\s*:/.test(text) && !/\.connect\(\s*\d/.test(text));
+});
+test('the settings panel offers the Antigravity groups, on that key only', () => {
+  const html = fs.readFileSync(path.join(out, 'ui', 'settings.html'), 'utf8'), js = fs.readFileSync(path.join(out, 'ui', 'settings.js'), 'utf8');
+  for (const group of GROUPS) assert.ok(html.includes(`<option value="${group}">${group}</option>`), group);
+  assert.match(html, /<div class="row" id="groupRow" hidden>/); assert.ok(html.includes('[hidden] { display: none; }'));
+  assert.ok(js.includes(".endsWith('.antigravity')"));
 });
 test('the settings panel offers every palette and loads nothing external', () => {
   const html = fs.readFileSync(path.join(out, 'ui', 'settings.html'), 'utf8'), js = fs.readFileSync(path.join(out, 'ui', 'settings.js'), 'utf8');

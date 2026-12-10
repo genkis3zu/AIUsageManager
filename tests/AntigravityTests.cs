@@ -135,9 +135,19 @@ internal static partial class Tests
             Assert(UsageAlerts.ForDisplay(all, T).Length == 0 && all.Windows.All(w => w.Pace == null));
             Assert(notices.Length == 1 && notices[0].Service == "Antigravity" && notices[0].Threshold == 95 && notices[0].Text.Contains("週（Gemini）"));
         });
-        Check("Antigravity is not sent to installed plugins, which accept exactly three services", () => {
-            var values = WidgetCards.Unavailable().Concat(new[] { AntigravityUsage.Parse(AgySample(), T) }).ToArray();
-            Assert(!UsageSnapshot.Create(values, T, false).Contains("Antigravity"));
+        Check("Antigravity goes to the plugins beside the three services they require", () => {
+            var value = AntigravityUsage.Parse(AgySample(), T);
+            var root = Json.Parse(UsageSnapshot.Create(WidgetCards.Unavailable(), T, false, null, null, null, value));
+            Assert(((object[])root["services"]).Select(s => Json.Str((Dictionary<string, object>)s, "name")).SequenceEqual(new[] { "Claude", "Codex", "Grok" }));
+            var agy = Json.Obj(root, "antigravity");
+            var windows = ((object[])agy["windows"]).Cast<Dictionary<string, object>>().ToArray();
+            Assert(Json.Str(agy, "source") == "オンライン" && Json.Str(agy, "status") == "" && Json.Date(agy["recordedAt"]) == T && false.Equals(agy["needsLogin"]));
+            Assert(windows.Select(w => Json.Str(w, "group") + " " + Json.Str(w, "shortLabel") + " " + Json.Str(w, "span") + " " + Json.Number(w["percent"])).SequenceEqual(new[] { "Gemini 5h 5h 75", "Gemini 週 week 39.52", "Claude・GPT 5h 5h 0", "Claude・GPT 週 week 0" }));
+            Assert(Json.Date(windows[0]["resetsAt"]) == DateTimeOffset.Parse("2026-10-10T13:00:00Z") && windows[2]["resetsAt"] == null);
+        });
+        Check("Antigravity is left out of the shared data when there is none, and windows of other services have no group", () => {
+            string json = UsageSnapshot.Create(WidgetCards.Sample(T), T, false, null, null, null, null);
+            Assert(!json.Contains("antigravity") && !json.Contains("group"));
         });
     }
 }

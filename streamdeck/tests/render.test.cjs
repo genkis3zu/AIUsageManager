@@ -8,9 +8,9 @@ const { parseList } = require('../src/reminder');
 const RECORDED = '2026-11-19T00:00:00.000Z', NOW = Date.parse(RECORDED) + 60000, LATER_RESET = '2026-11-21T00:00:00.000Z';
 const SHAPE = { '5時間': ['5h', '5h'], '週': ['週', 'week'] };
 const win = (label, percent, resetsAt = LATER_RESET) => ({ label, shortLabel: (SHAPE[label] || [label.slice(2, -1), 'week'])[0], span: (SHAPE[label] || [0, 'week'])[1], percent, resetsAt, pace: null, alert: null });
-function snap({ claude = [10, 20], codex = 30, grok = 40, recordedAt = RECORDED, source = 'オンライン', status = '', needsLogin = {}, refreshing = false, resetsAt = LATER_RESET, claudeResets = [resetsAt, resetsAt], claudeWindows = null, aiStatus = null, waiting = null } = {}) {
+function snap({ claude = [10, 20], codex = 30, grok = 40, recordedAt = RECORDED, source = 'オンライン', status = '', needsLogin = {}, refreshing = false, resetsAt = LATER_RESET, claudeResets = [resetsAt, resetsAt], claudeWindows = null, aiStatus = null, waiting = null, antigravity = null } = {}) {
   const service = (name, windows) => ({ name, plan: 'Pro', source, status, needsLogin: needsLogin[name] === true, recordedAt, windows });
-  return JSON.stringify({ schemaVersion: 2, connected: true, generatedAt: recordedAt, refreshing, ...(aiStatus ? { status: aiStatus } : {}), ...(waiting ? { waiting } : {}), services: [
+  return JSON.stringify({ schemaVersion: 2, connected: true, generatedAt: recordedAt, refreshing, ...(aiStatus ? { status: aiStatus } : {}), ...(waiting ? { waiting } : {}), ...(antigravity ? { antigravity } : {}), services: [
     service('Claude', claudeWindows ? claudeWindows.map(([label, percent, at]) => win(label, percent, at)) : [win('5時間', claude[0], claudeResets[0]), win('週', claude[1], claudeResets[1])]),
     service('Codex', [win('週', codex, resetsAt)]),
     service('Grok', [win('週', grok, resetsAt)]),
@@ -126,6 +126,43 @@ test('Claude has 5時間 and 週 bars, Codex and Grok have 週', () => {
   assert.deepEqual(view('Claude').bars.map(b => b.label), ['5時間', '週']);
   assert.deepEqual(view('Codex').bars.map(b => b.label), ['週']);
   assert.deepEqual(view('Grok').bars.map(b => b.label), ['週']);
+});
+const agyWin = (group, short, percent, resetsAt = LATER_RESET) => ({ ...win(short === '5h' ? '5時間' : '週', percent, resetsAt), group, label: (short === '5h' ? '5時間' : '週') + `（${group}）`, shortLabel: short });
+const agy = (extra = {}) => ({ name: 'Antigravity', plan: '', source: 'オンライン', status: '', needsLogin: false, recordedAt: RECORDED, windows: [agyWin('Gemini', '5h', 12, SOON), agyWin('Gemini', '週', 92), agyWin('Claude・GPT', '5h', 0, null), agyWin('Claude・GPT', '週', 0, null)], ...extra });
+test('the Antigravity key shows one group with its mark: Gemini at first, or the one chosen', () => {
+  const gemini = view('Antigravity', { antigravity: agy() });
+  assert.equal(gemini.title, 'Gemini'); assert.equal(gemini.mark, true); assert.equal(gemini.kind, 'usage'); assert.equal(gemini.tone, 'warning');
+  assert.deepEqual(gemini.bars.map(b => [b.short, b.text, b.reset, b.tone]), [['5h', '12%', '3h0m', 'normal'], ['週', '92%', '1日23h', 'warning']]);
+  const other = view('Antigravity', { antigravity: agy() }, { group: 'Claude・GPT' });
+  // The other group's high usage does not colour this key, and an unused window has no reset time to show.
+  assert.equal(other.title, 'Claude・GPT'); assert.equal(other.tone, 'normal');
+  assert.deepEqual(other.bars.map(b => [b.short, b.text, b.reset]), [['5h', '0%', ''], ['週', '0%', '']]);
+  for (const style of STYLES) {
+    const svg = renderKey(gemini, { ...defaultSettings('Antigravity'), style });
+    for (const text of ['>Gemini<', '>12%<', '>92%<', '>5h<', '>週<']) assert.ok(svg.includes(text), style + ' ' + text);
+    assert.equal(svg.split('<path ').length - 1, 1, style);
+    const plain = renderKey(other, { ...defaultSettings('Antigravity'), style });
+    assert.ok(plain.includes('>Claude・GPT<') && !plain.includes('時刻不明') && !plain.includes('リセット'), style);
+    assert.ok(!renderKey(view('Codex'), { ...defaultSettings('Codex'), style }).includes('<path '), style);
+  }
+});
+test('the Antigravity key keeps its bars when the reading fails, and says 未取得 without any', () => {
+  const failed = view('Antigravity', { antigravity: agy({ status: '取得できません・前回の値を表示' }) });
+  assert.equal(failed.tone, 'muted'); assert.equal(failed.bars.length, 2); assert.equal(failed.caption, '取得できません・前…');
+  // A tray app without it, the CLI not installed, nothing read yet, or a group the CLI no longer reports.
+  for (const value of [null, agy({ windows: [] }), agy({ windows: [win('週', null, null)] }), agy({ windows: [agyWin('Claude・GPT', '週', 5)] })]) {
+    const v = view('Antigravity', { antigravity: value });
+    assert.equal(v.kind, 'message'); assert.equal(v.message, '未取得'); assert.equal(v.title, 'Gemini'); assert.equal(v.needsLogin, false);
+    assert.ok(renderKey(v, defaultSettings('Antigravity')).includes('<path '));
+  }
+  const offline = keyView('Antigravity', initialConnection(), defaultSettings('Antigravity'), NOW);
+  assert.equal(offline.kind, 'loading'); assert.equal(offline.title, 'Gemini');
+});
+test('settings: only the Antigravity key has a group, one of the two', () => {
+  assert.deepEqual(defaultSettings('Antigravity'), { style: 'vertical', metric: 'used', showReset: true, palette: 'blue', group: 'Gemini' });
+  assert.equal(normalizeKeySettings('Antigravity', { group: 'Claude・GPT' }).group, 'Claude・GPT');
+  for (const group of ['x', '', 5, null]) assert.equal(normalizeKeySettings('Antigravity', { group }).group, 'Gemini');
+  for (const name of ['Claude', 'Codex', 'Grok']) assert.ok(!('group' in normalizeKeySettings(name, { group: 'Gemini' })), name);
 });
 test('first refresh shows 未取得 on every key', () => {
   for (const name of ['Claude', 'Codex', 'Grok']) {
@@ -306,7 +343,7 @@ test('settings: unknown values fall back to defaults', () => {
 test('settings: palettes, styles and actions are fixed', () => {
   assert.deepEqual(PALETTES.map(p => [p.id, p.label]), [['green', '緑'], ['orange', 'オレンジ'], ['blue', '青'], ['violet', '紫'], ['rose', 'ピンク'], ['slate', 'グレー']]);
   assert.deepEqual(STYLES, ['ring', 'vertical', 'horizontal']);
-  assert.deepEqual(ACTIONS, { 'io.github.genkis3zu.aiusagemanager.claude': 'Claude', 'io.github.genkis3zu.aiusagemanager.codex': 'Codex', 'io.github.genkis3zu.aiusagemanager.grok': 'Grok' });
+  assert.deepEqual(ACTIONS, { 'io.github.genkis3zu.aiusagemanager.claude': 'Claude', 'io.github.genkis3zu.aiusagemanager.codex': 'Codex', 'io.github.genkis3zu.aiusagemanager.grok': 'Grok', 'io.github.genkis3zu.aiusagemanager.antigravity': 'Antigravity' });
   assert.equal(STATUS_ACTION, 'io.github.genkis3zu.aiusagemanager.status');
 });
 test('settings: style and palette cycle in order and wrap', () => {

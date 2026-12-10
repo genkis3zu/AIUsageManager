@@ -63,8 +63,12 @@ internal static partial class Tests
                 value.Windows.Add(UsageWindow.Scoped("ABCDEFGHIJKLMNOPQRSTUVWX",96,T.AddDays(3)));value.Windows.Add(UsageWindow.Scoped("Second model name 24ch",96,T.AddDays(3)));
                 foreach(var window in value.Windows){window.Alert=new UsageAlert{Title=longText.Substring(0,40),Detail=longText,Threshold=95};window.Pace=new UsagePace{Summary=longText.Substring(0,40),Detail=longText,TargetText="x"};}
             }
-            string json=UsageSnapshot.Create(values,T,false);
-            Assert(Encoding.UTF8.GetByteCount(json)<=65536&&json.Contains("\"connected\":true")&&json.Contains("ABCDEFGHIJKLMNOPQRSTUVWX"));
+            var antigravity=new ServiceUsage{Name="Antigravity",Source="オンライン",RecordedAt=T};
+            foreach(string group in new[]{"A","B","C","D"})foreach(var span in new[]{UsageSpan.FiveHour,UsageSpan.Week}) {
+                var window=UsageWindow.Grouped(span,group+"23456789012345678901234",96,T.AddDays(3));window.Alert=new UsageAlert{Title=longText.Substring(0,40),Detail=longText,Threshold=95};antigravity.Windows.Add(window);
+            }
+            string json=UsageSnapshot.Create(values,T,false,null,null,null,antigravity);
+            Assert(Encoding.UTF8.GetByteCount(json)<=65536&&json.Contains("D23456789012345678901234")&&json.Contains("\"connected\":true")&&json.Contains("ABCDEFGHIJKLMNOPQRSTUVWX"));
         });
         Check("Snapshot carries the status line only when there is one",()=> {
             var values=WidgetCards.Sample(T);

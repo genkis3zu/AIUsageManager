@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { userSid, pipeName, readSnapshot } = require('./pipe');
 const { initialConnection, nextConnection } = require('./state');
 const { ACTIONS, STATUS_ACTION, WAITING_ACTION, NOW_DOING_ACTION, REMINDER_ACTION, APP_LINKS, normalizeKeySettings, nextStyle, nextPalette } = require('./settings');
-const { keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE } = require('./render');
+const { heading, keyView, statusView, waitingView, nowDoingView, reminderView, renderKey, STATUS_TITLE, WAITING_TITLE } = require('./render');
 const { STATUS_PAGES } = require('../../obsidian/src/usage');
 const location = require('./location');
 const { normalizeReminderSettings, runReminderScript, crossed, keepShown } = require('./reminder');
@@ -19,7 +19,7 @@ const REMINDER_RUN_MS = 60000, REMINDER_CLOCK_MS = 15000;
 const REMINDER_SETTLE_MS = 3000;
 // The tray app is started by the plugin only right after Stream Deck starts (usually at sign-in).
 const START_WINDOW_MS = 60000;
-const SETTING_KEYS = ['style', 'metric', 'showReset', 'palette'];
+const SETTING_KEYS = ['style', 'metric', 'showReset', 'palette', 'group'];
 const STATUS_SETTINGS = { palette: 'green' };
 
 // Shows the tray app's shared values on the keys. It never queries an AI service itself.
@@ -32,7 +32,7 @@ function createPlugin({ deck, pipe, readSnapshot: read, resolveAppPath, launchAp
   let connection = initialConnection(), interval = null, pending = null, manualPath = '', starting = false, startChecked = false, startRun = 0;
   let settingsReceived = false, startWanted = false;
   const startedAt = now();
-  const message = (key, text) => ({ title: key.title, kind: 'message', message: text, caption: '', tone: 'muted', bars: [] });
+  const message = (key, text) => ({ ...(key.service ? heading(key.service, key.settings) : { title: key.title }), kind: 'message', message: text, caption: '', tone: 'muted', bars: [] });
   const background = promise => { promise.catch(() => {}); };
 
   function render(context) {

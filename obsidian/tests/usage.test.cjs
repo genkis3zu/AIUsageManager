@@ -120,6 +120,31 @@ test('fresh readings without enough history explain collection rather than inven
 // The last いまやってること record the tray app adds for the Stream Deck key.
 const withNowDoing = nowDoing => JSON.stringify({ ...payload(), nowDoing });
 const RECORD = { time: '14:05', text: '見積の表を直している', at: '2026-12-01T05:05:00.0000000+00:00' };
+const agyWin=(group,short,percent=0,extra={})=>({group,label:`${short==='5h'?'5時間':'週'}（${group}）`,shortLabel:short,span:short==='5h'?'5h':'week',percent,resetsAt:new Date(now+3600000).toISOString(),pace:null,alert:null,...extra});
+const agy=(windows,extra={})=>({name:'Antigravity',plan:'',source:'オンライン',status:'',needsLogin:false,recordedAt:new Date(now).toISOString(),windows,...extra});
+const parseAgy=value=>parseSnapshot(JSON.stringify({...payload(),antigravity:value}));
+test('Antigravity comes beside the three services with its groups', () => {
+  const s=parseAgy(agy([agyWin('Gemini','5h',10),agyWin('Gemini','週',30),agyWin('Claude・GPT','5h',0,{resetsAt:null}),agyWin('Claude・GPT','週',0)]));
+  assert.deepEqual(s.services.map(v=>v.name),['Claude','Codex','Grok']);
+  assert.equal(s.antigravity.name,'Antigravity');assert.equal(s.antigravity.source,'オンライン');assert.equal(s.antigravity.needsLogin,false);
+  assert.deepEqual(s.antigravity.windows.map(w=>[w.group,w.shortLabel,w.span,w.percent]),[['Gemini','5h','5h',10],['Gemini','週','week',30],['Claude・GPT','5h','5h',0],['Claude・GPT','週','week',0]]);
+  const high=parseAgy(agy([agyWin('Gemini','週',96)]));
+  assert.equal(presentService(high.antigravity,true,now).severity,'critical');
+});
+test('no Antigravity, or one that is not well formed, is null and never hides the services', () => {
+  assert.equal(parseSnapshot(JSON.stringify(payload())).antigravity,null);
+  assert.equal(parseSnapshot(JSON.stringify({...payload(),connected:false})).antigravity,null);
+  for(const bad of [null,5,'x',[],{},{windows:'x'}]) { const s=parseAgy(bad);assert.equal(s.antigravity,null,JSON.stringify(bad));assert.equal(s.services.length,3); }
+});
+test('Antigravity windows that do not fit are dropped one by one', () => {
+  const good=agyWin('Gemini','5h',10);
+  const bad=[null,5,agyWin('','週'),agyWin('G'.repeat(25),'週'),{...agyWin('Gemini','週'),group:5},{...agyWin('Gemini','週'),label:'月'},{...agyWin('Gemini','週'),shortLabel:''},{...agyWin('Gemini','週'),span:'day'},good];
+  assert.deepEqual(parseAgy(agy([good,...bad])).antigravity.windows.map(w=>w.label),['5時間（Gemini）']);
+  assert.equal(parseAgy(agy(Array.from({length:12},(_,i)=>agyWin('G'+i,'週')))).antigravity.windows.length,8);
+  assert.equal(parseAgy(agy([agyWin('Gemini','週',-1)])).antigravity.windows[0].percent,null);
+  // It has no login button of its own, whatever the data says.
+  assert.equal(parseAgy(agy([good],{needsLogin:true})).antigravity.needsLogin,false);
+});
 test('nowDoing passes a record, none, and nothing else', () => {
   assert.deepEqual(parseSnapshot(withNowDoing(RECORD)).nowDoing, RECORD);
   assert.equal(parseSnapshot(withNowDoing({ ...RECORD, text: 'a'.repeat(150) })).nowDoing.text.length, 100);

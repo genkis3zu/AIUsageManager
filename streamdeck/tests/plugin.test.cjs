@@ -99,6 +99,20 @@ test('willAppear saves normalized settings when they differ', async () => {
   await h.plugin.handle(appear('k2', ID + '.codex', { style: 'ring', metric: 'remaining', showReset: false, palette: 'blue' }));
   assert.deepEqual(h.settings('k2'), []);
 });
+test('the Antigravity key saves its group, keeps it through presses, and shows the group in its messages', async () => {
+  const h = harness({ reads: closedLater(), launch: async () => {} });
+  await h.plugin.handle(appear('k1', ID + '.antigravity', {}));
+  assert.deepEqual(h.settings('k1'), [{ style: 'vertical', metric: 'used', showReset: true, palette: 'blue', group: 'Gemini' }]);
+  assert.ok(h.images('k1').at(-1).includes('>Gemini<') && h.images('k1').at(-1).includes('>未取得<'));
+  await press(h, 'k1', 100); await press(h, 'k1', 600);
+  assert.deepEqual(h.settings('k1').at(-1), { style: 'horizontal', metric: 'used', showReset: true, palette: 'violet', group: 'Gemini' });
+  await h.plugin.handle({ event: 'didReceiveSettings', context: 'k1', payload: { settings: { group: 'Claude・GPT' } } });
+  assert.ok(h.images('k1').at(-1).includes('>Claude・GPT<'));
+  await h.plugin.poll(); assert.ok(h.images('k1').at(-1).includes('>未接続<'));
+  await press(h, 'k1', 100);
+  assert.ok(h.images('k1').at(-1).includes('>起動中<') && h.images('k1').at(-1).includes('>Claude・GPT<'));
+  assert.deepEqual(h.launchArgs, [[]]);
+});
 test('short press cycles style and saves; long press (600 ms) cycles palette', async () => {
   const h = harness();
   await h.plugin.handle(appear('k1'));

@@ -20,9 +20,12 @@ function showSettings(value) {
   $('metric').value = settings.metric || 'used';
   $('showReset').checked = settings.showReset !== false;
   if (settings.palette) $('palette').value = settings.palette;
+  $('group').value = settings.group || 'Gemini';
 }
 function saveSettings() {
   settings = { ...settings, style: $('style').value, metric: $('metric').value, showReset: $('showReset').checked, palette: $('palette').value };
+  // Only an Antigravity key has a group of models to choose.
+  if (!$('groupRow').hidden) settings.group = $('group').value;
   send('setSettings', settings);
 }
 function saveAppPath() {
@@ -34,13 +37,17 @@ function saveAppPath() {
   globals = { ...globals, appPath: value };
 }
 
-for (const id of ['style', 'metric', 'showReset', 'palette']) $(id).addEventListener('change', saveSettings);
+for (const id of ['style', 'metric', 'showReset', 'palette', 'group']) $(id).addEventListener('change', saveSettings);
 $('appPath').addEventListener('change', saveAppPath);
 
 // Called by Stream Deck when the panel opens.
 window.connectElgatoStreamDeckSocket = (port, propertyInspectorUUID, registerEvent, info, actionInfo) => {
   uuid = propertyInspectorUUID;
-  try { showSettings(JSON.parse(actionInfo).payload.settings); } catch { showSettings({}); }
+  try {
+    const opened = JSON.parse(actionInfo);
+    $('groupRow').hidden = !String(opened.action).endsWith('.antigravity');
+    showSettings(opened.payload.settings);
+  } catch { showSettings({}); }
   socket = new WebSocket('ws://127.0.0.1:' + port);
   socket.onopen = () => { socket.send(JSON.stringify({ event: registerEvent, uuid })); send('getGlobalSettings'); };
   socket.onmessage = event => {

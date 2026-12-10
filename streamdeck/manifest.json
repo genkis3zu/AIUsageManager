@@ -1,8 +1,8 @@
 {
   "Name": "AI Usage Manager",
-  "Version": "1.7.0.0",
+  "Version": "1.8.0.0",
   "Author": "AI Usage Manager contributors",
-  "Description": "AI Usage Manager（トレイアプリ）が取得したClaude・Codex・Grokの使用量と、AnthropicとOpenAIの障害情報を表示します。このプラグイン自身はインターネットに接続しません。",
+  "Description": "AI Usage Manager（トレイアプリ）が取得したClaude・Codex・Grok・Antigravityの使用量と、AnthropicとOpenAIの障害情報を表示します。このプラグイン自身はインターネットに接続しません。",
   "URL": "https://github.com/genkis3zu/AIUsageManager",
   "UUID": "io.github.genkis3zu.aiusagemanager",
   "CodePath": "bin/plugin.cjs",
@@ -40,6 +40,17 @@
       "UUID": "io.github.genkis3zu.aiusagemanager.grok",
       "Name": "Grok 使用量",
       "Tooltip": "Grokの週の使用量を表示します",
+      "Icon": "imgs/action",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/settings.html",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "ShowTitle": false }]
+    },
+    {
+      "UUID": "io.github.genkis3zu.aiusagemanager.antigravity",
+      "Name": "Antigravity 使用量",
+      "Tooltip": "Antigravityの使用量を表示します。GeminiとClaude・GPTのどちらの枠を出すかは、キーの設定で選べます",
       "Icon": "imgs/action",
       "Controllers": ["Keypad"],
       "PropertyInspectorPath": "ui/settings.html",

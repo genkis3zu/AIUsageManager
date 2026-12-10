@@ -35,8 +35,8 @@ namespace AIUsageManager
         readonly SnapshotServer snapshots;
         readonly RegisteredWaitHandle refreshWait;
         ServiceUsage[] latest=WidgetCards.Unavailable();
-        // Antigravity (cancellation, refresh by hand) → its usage, or null when its CLI is not installed. Its row is shown
-        // only here: the snapshot and the widget keep the three services that installed plugins and widgets know.
+        // Antigravity (cancellation, refresh by hand) → its usage, or null when its CLI is not installed. It stays apart from
+        // the three services, which are all that installed plugins and the widget accept.
         readonly Func<CancellationToken,bool,Task<ServiceUsage>> antigravity;
         ServiceUsage latestAntigravity;
         ServiceUsage[] Shown() { return latestAntigravity==null?latest:latest.Concat(new[]{latestAntigravity}).ToArray(); }
@@ -472,7 +472,7 @@ namespace AIUsageManager
             }
             catch(Exception) { }
         }
-        void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting,latestNowDoing)); }
+        void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting,latestNowDoing,latestAntigravity)); }
         HotkeyWindow nowDoingKey;
         DoubleTapHook nowDoingTap;
         // Opens the いまやってること window as its own process, the same way the Stream Deck key does. Windows lets the
