@@ -23,6 +23,9 @@ namespace AIUsageManager
         public static UsageWindow Week(double? percent, DateTimeOffset? resetsAt) { return new UsageWindow(UsageSpan.Week, null, percent, resetsAt); }
         public static UsageWindow Scoped(string rawModelName, double? percent, DateTimeOffset? resetsAt)
         { return new UsageWindow(UsageSpan.Week, CleanModelName(rawModelName) ?? UnnamedModel, percent, resetsAt); }
+        public string Group { get { return null; } }
+        public string SpanLabel { get { return ""; } }
+        public static UsageWindow Grouped(UsageSpan span, string group, double? percent, DateTimeOffset? resetsAt) { return new UsageWindow(span, null, percent, resetsAt); }
         public string Label { get { return Span == UsageSpan.FiveHour ? "5時間" : Scope == null ? "週" : "週（" + Scope + "）"; } }
         public string ShortLabel { get { return Span == UsageSpan.FiveHour ? "5h" : Scope ?? "週"; } }
         // Model names come from the service: keep a small safe character set, at most 24 characters.
