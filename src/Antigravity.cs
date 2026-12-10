@@ -33,8 +33,13 @@ namespace AIUsageManager
         internal AntigravityUsage(Func<string> find, Func<string, CancellationToken, Task<NowDoingScriptResult>> run, Func<DateTimeOffset> clock)
         { this.find = find; this.run = run; this.clock = clock; }
 
-        // Null when the CLI is not installed. Never throws: a failure is a result with a Status. One call at a time.
-        public async Task<ServiceUsage> FetchAsync(CancellationToken cancellation, bool manual)
+        // Null when the CLI is not installed; a failure is a result with a Status. One call at a time.
+        public Task<ServiceUsage> FetchAsync(CancellationToken cancellation, bool manual)
+        {
+            // Looking through PATH and starting a large program can take a while: never on the UI thread.
+            return Task.Run(() => Fetch(cancellation, manual));
+        }
+        async Task<ServiceUsage> Fetch(CancellationToken cancellation, bool manual)
         {
             string path = find();
             if (path == null) { last = null; tried = null; failed = false; return null; }

@@ -36,6 +36,19 @@
 
 [The X Subscriptionの週枠](https://docs.x.ai/x-subscription/usage-limits)は対象のGrok・Cursor製品間で共有されます。本アプリはCLI請求APIが返す割合・期間を表示し、契約名から使用量を換算したり、別枠を足し合わせたりしません。Ultra移行後の1環境では公式画面と割合・リセット日時の一致を確認しましたが、すべての契約形態の検証ではありません。契約画面と値が異なる場合は、契約画面を優先してください。
 
+## Antigravity
+
+[Antigravityの公式CLI](https://antigravity.google/docs/cli/commands/usage) `agy usage --json` を動かし、その出力を読みます。Antigravityのログイン情報は読みません。[規約](https://antigravity.google/terms)がほかのソフトでのログイン情報の使用を禁じているためです。公式CLIを画面なしで動かすことは[認められています](https://antigravity.google/docs/faq)。
+
+- `agy.exe` は `%LOCALAPPDATA%\agy\bin`、次にPATHの絶対パスから探します。見つからなければ行を出しません。
+- 引数は `--log-file NUL usage --json` に固定します。`agy` は自分のログを約20件しか残さないため、`--log-file NUL` でログを作らせず、利用者が `agy` を使ったときのログを残します。
+- `command.data.groups` の各グループ（Gemini、Claude・GPT）から、`window` が `5h` の枠を「5時間」、`weekly` の枠を「週」として読みます。使用率は `(1 − remaining_fraction) × 100`、リセット日時は `reset_time` です。`remaining_fraction` がない枠は「未取得」とし、0%とも100%ともみなしません。使用率が0%でリセット日時がない枠は「未使用」と表示します。
+- 約10分ごと（5分ごとの更新の2回に1回）に動かします。「更新」を押したときは、前の成功から3分以上たっていれば動かします。失敗のあとはすぐ動かします。
+- 失敗したときは前の値と取得時刻を残し、「取得できません・前回の値を表示」と出します。30秒を超えたときも失敗とします。CLIのエラー文は表示しません。
+- 90%・95%・100%と急増の警告は出します。到達予測の学習はしません。使っていない5時間の枠のリセット日時は、取得のたびに動くためです。
+- ウィジェット・Obsidian・Stream Deckには表示しません。
+- 出力の形は公式の説明に書かれていないため、`agy` の更新で読めなくなることがあります。
+
 ## ほかのアプリとの共有（Claude・Codex）
 
 同じPCで使用量を表示するほかのアプリ（VS Code拡張「Input Assistant for AI Agents」など）と、取得した結果を `%USERPROFILE%\.ai-usage-shared\` で共有します。どちらかが取得すれば、もう片方はその結果を使うので、取得先への問い合わせは1つのアプリの分で済み、あとから呼んだほうが取得制限（HTTP 429）になることを防ぎます。決まりは [共有ファイルの仕様](usage-shared-cache-protocol.md)（第1版）で、相手のアプリも同じ仕様で動きます。

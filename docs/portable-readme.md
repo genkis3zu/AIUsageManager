@@ -1,6 +1,6 @@
 # AI Usage Manager 1.1.0
 
-Claude・Codex・Grokの使用量を表示するWindows 11用トレイアプリです。
+Claude・Codex・Grokの使用量を表示するWindows 11用トレイアプリです。Antigravityの公式CLI（agy）が入っていれば、Antigravityの使用量も表示します。
 
 1. ZIP内のファイルを、書き込み可能なフォルダーに展開します。
 2. AIUsageManager.exeを起動します。exe.configは同じ場所に置いてください。

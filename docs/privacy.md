@@ -49,6 +49,10 @@ Grokの追加照会は、有効な現在の週が返り使用率だけが省略�
 
 Grokのプラン名は請求情報の取得成功後、最大2秒の追加GETで確認します。設定応答から利用するのは `subscription_tier_display` の既知の名前だけです。他の設定や応答本文は保存・表示しません。失敗時も取得済みの使用量は保持します。
 
+## Antigravityの公式CLI
+
+`agy.exe` が入っているPCでは、トレイ版が約10分ごとに `agy --log-file NUL usage --json` を、シェルも窓も使わずに動かします。Googleへの問い合わせは `agy` が自身のログインで行います。AI Usage ManagerはAntigravityの認証情報を読まず、Googleと通信しません。`agy` の出力から使うのは、枠のグループ名・残りの割合・リセット日時だけです。出力とエラー文は保存せず、エラー文は表示もしません。`agy` は動いている間、自身のフォルダー（`%USERPROFILE%\.gemini\antigravity-cli`）を読み書きすることがあります。
+
 ## ユーザーが開始するログイン
 
 Claude・Codex・Grokの「ログイン」ボタンは、インストール済みの公式CLIを起動します。引数は `claude.exe auth login --claudeai`、`codex.exe login`、`grok.exe login --oauth` に固定し、認証情報をコマンド引数に含めません。Claude Codeは公式インストーラーの置き場所 `%USERPROFILE%\.local\bin\claude.exe` を先に探します。Stream Deckプラグインからのログインは、トレイアプリを `--login-claude`・`--login-codex`・`--login-grok` のどれかの引数で起動するだけです。プラグインが渡す引数の全体は「Stream Deckプラグイン」の節に書いています。CLIの出力をキャプチャ・保存しません。既知のユーザー別インストール先と絶対パスのPATHから実行ファイルを探し、シェル文字列として実行しません。
