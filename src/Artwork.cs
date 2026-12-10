@@ -39,6 +39,10 @@ namespace AIUsageManager
             {
                 using(var pen=new Pen(palette.Ink,1.6f)){g.DrawLines(pen,new[]{new PointF(10,8),new PointF(5,14),new PointF(10,20)});g.DrawLines(pen,new[]{new PointF(18,8),new PointF(23,14),new PointF(18,20)});g.DrawLine(pen,16,7,12,21);}
             }
+            else if(name=="Antigravity")
+            {
+                using(var pen=new Pen(palette.Ink,1.8f)){g.DrawBezier(pen,5,21,11,21,10,7,14,7);g.DrawBezier(pen,14,7,18,7,17,21,23,21);}
+            }
             else
             {
                 using(var pen=new Pen(palette.Ink,1.8f)){g.DrawArc(pen,5,5,18,18,35,290);g.DrawLine(pen,8,21,23,6);g.DrawLine(pen,13,17,23,17);}

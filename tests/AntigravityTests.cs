@@ -131,6 +131,8 @@ internal static partial class Tests
         Check("Antigravity high usage is announced under its group's name", () => {
             var value = AntigravityUsage.Parse(Agy(AgyGroup("Gemini Models", AgyBucket("weekly", ",'remaining_fraction':0.04,'reset_time':'2026-10-12T22:01:55Z'"))), T);
             var notices = new UsageAlerts().Observe(new[] { value }, T, NotificationMode.All);
+            var all = AntigravityUsage.Parse(AgySample(), T); new UsageAlerts().Observe(new[] { all }, T, NotificationMode.All);
+            Assert(UsageAlerts.ForDisplay(all, T).Length == 0 && all.Windows.All(w => w.Pace == null));
             Assert(notices.Length == 1 && notices[0].Service == "Antigravity" && notices[0].Threshold == 95 && notices[0].Text.Contains("週（Gemini）"));
         });
         Check("Antigravity is not sent to installed plugins, which accept exactly three services", () => {

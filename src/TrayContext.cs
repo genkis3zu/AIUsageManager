@@ -35,6 +35,11 @@ namespace AIUsageManager
         readonly SnapshotServer snapshots;
         readonly RegisteredWaitHandle refreshWait;
         ServiceUsage[] latest=WidgetCards.Unavailable();
+        // Antigravity (cancellation, refresh by hand) → its usage, or null when its CLI is not installed. Its row is shown
+        // only here: the snapshot and the widget keep the three services that installed plugins and widgets know.
+        readonly Func<CancellationToken,bool,Task<ServiceUsage>> antigravity;
+        ServiceUsage latestAntigravity;
+        ServiceUsage[] Shown() { return latestAntigravity==null?latest:latest.Concat(new[]{latestAntigravity}).ToArray(); }
         // AIの状況: public status pages read with each refresh, plus weekly reset notices.
         readonly Func<CancellationToken,Task<ProviderStatus[]>> statusPages;
         readonly ResetTracker resets=new ResetTracker();
@@ -68,7 +73,7 @@ namespace AIUsageManager
             : this(show,signal,source,themeSettings,launcher,loginSignals,null) { }
         internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification)
             : this(show,signal,source,themeSettings,launcher,loginSignals,notification,null,null) { }
-        internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification, SnapshotServer snapshotServer, EventWaitHandle refreshSignal, Func<CancellationToken,Task<ProviderStatus[]>> statusSource=null, IWaitingSource waitingSource=null, Action<string> waitingNotification=null, IStartupStore startupStore=null, string nowDoingHotkey=null, Action<string> startupWarning=null, NowDoingSettings nowDoing=null)
+        internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification, SnapshotServer snapshotServer, EventWaitHandle refreshSignal, Func<CancellationToken,Task<ProviderStatus[]>> statusSource=null, IWaitingSource waitingSource=null, Action<string> waitingNotification=null, IStartupStore startupStore=null, string nowDoingHotkey=null, Action<string> startupWarning=null, NowDoingSettings nowDoing=null, Func<CancellationToken,bool,Task<ServiceUsage>> antigravitySource=null)
         {
             // now_doing_ai_done=on: finished AI work goes to the 日中ログ of the diary in now_doing_note.
             this.nowDoing=nowDoing;
@@ -86,6 +91,7 @@ namespace AIUsageManager
             startup=StartAtSignIn.StoreFor(startupStore,source!=null);
             this.waitingSource=waitingSource??(source==null?new LocalWaitingSource(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)):null);
             statusPages=statusSource??(source==null?(Func<CancellationToken,Task<ProviderStatus[]>>)(token=>StatusPages.FetchAsync(http,token)):null);
+            antigravity=antigravitySource??(source==null?new AntigravityUsage().FetchAsync:(Func<CancellationToken,bool,Task<ServiceUsage>>)null);
             snapshots=snapshotServer;
             alerts=new UsageAlerts(source==null?UsageForecaster.Default():new UsageForecaster());
             loginLauncher=launcher;
@@ -392,8 +398,8 @@ namespace AIUsageManager
             try {
                 if(!confirm()||exiting)return false;
                 bool cleared=alerts.ClearHistory();
-                foreach(var value in latest)foreach(var window in value.Windows){window.Pace=null;window.Alert=null;}
-                popup.SetUsage(latest);PublishSnapshot();
+                foreach(var value in Shown())foreach(var window in value.Windows){window.Pace=null;window.Alert=null;}
+                popup.SetUsage(Shown());PublishSnapshot();
                 if(!cleared)MessageBox.Show("保存履歴を削除できませんでした。学習の状態を確認してください。","予測の学習",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 return cleared;
             } finally {clearingHistory=false;}
@@ -420,6 +426,7 @@ namespace AIUsageManager
             try
             {
                 var statusTask=statusPages==null?null:statusPages(cancellation.Token);
+                var antigravityTask=antigravity==null?null:antigravity(cancellation.Token,manual);
                 var result=await service.FetchAllAsync(cancellation.Token,manual);
                 ProviderStatus[] providers=null;
                 if(statusTask!=null)try {providers=await statusTask;}catch(Exception){providers=null;}
@@ -432,15 +439,16 @@ namespace AIUsageManager
                 if(exiting)return;
                 latest=result;
                 if(statusPages!=null) {latestStatus=StatusSummary.Create(providers,resets.Observe(result,DateTimeOffset.Now),DateTimeOffset.Now);popup.SetStatus(latestStatus);}
-                popup.SetUsage(result);
+                popup.SetUsage(Shown());
                 tray.Text=UsageText.Summary(result);
-                // OS notification delivery must never turn a successful fetch into an error.
-                if(notices.Length>0)try { notify(UsageAlerts.NotificationText(notices)); }catch(Exception) { }
+                Announce(notices);
+                // The Antigravity CLI takes about 6 seconds, so the other services are shown and shared first.
+                if(antigravityTask!=null){PublishSnapshot();await ShowAntigravity(antigravityTask);}
             }
             catch(Exception)
             {
                 // Never show exception text: it can contain request/credential or local-file data.
-                if(!exiting){latest=WidgetCards.Unavailable();popup.SetUsage(latest);}
+                if(!exiting){latest=WidgetCards.Unavailable();popup.SetUsage(Shown());}
             }
             finally
             {
@@ -448,6 +456,21 @@ namespace AIUsageManager
                 if(!exiting)PublishSnapshot();
                 if(!exiting) {nextRefresh=DateTimeOffset.Now.Add(UsageService.RefreshInterval);popup.SetRefresh(false,nextRefresh);menu.Items[1].Enabled=true;learningMenu.Enabled=true;refreshTimer.Start();}
             }
+        }
+        // OS notification delivery must never turn a successful fetch into an error.
+        void Announce(UsageNotice[] notices) { if(notices.Length>0)try { notify(UsageAlerts.NotificationText(notices)); }catch(Exception) { } }
+        // A problem here leaves the other services' rows as they are.
+        async Task ShowAntigravity(Task<ServiceUsage> fetch)
+        {
+            try
+            {
+                var value=await fetch;var mode=notificationMode;
+                if(exiting)return;
+                var notices=value==null?new UsageNotice[0]:await Task.Run(()=>alerts.Observe(new[]{value},DateTimeOffset.Now,mode));
+                if(exiting)return;
+                latestAntigravity=value;popup.SetUsage(Shown());Announce(notices);
+            }
+            catch(Exception) { }
         }
         void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting,latestNowDoing)); }
         HotkeyWindow nowDoingKey;

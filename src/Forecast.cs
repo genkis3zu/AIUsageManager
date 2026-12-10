@@ -110,6 +110,8 @@ namespace AIUsageManager
         }
         public UsagePace Observe(ServiceUsage service,UsageWindow window,DateTimeOffset now)
         {
+            // Antigravity's windows are not learned: the reset time of an unused 5-hour one moves with every reading.
+            if(window.Group!=null)return null;
             lock(gate) {
                 if(!service.RecordedAt.HasValue||!window.Percent.HasValue)return null;
                 var at=service.RecordedAt.Value;

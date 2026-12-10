@@ -861,6 +861,37 @@ internal static class UiTests
                 Assert(new ThemeSettings(Path.Combine(waitingFixture,"settings.ini")).LoadWaiting()==WaitingNoticeMode.Off,"The waiting notice choice is saved");
                 context.ExitThread();context=null;waitingSnapshots.Dispose();
             }
+            // Antigravity: a fourth row that follows the others and never holds them back.
+            using(var agyShow=new EventWaitHandle(false,EventResetMode.AutoReset))
+            {
+                string agyFixture=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"test-fixtures",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(agyFixture);
+                var agySnapshots=new SnapshotServer("AIUsageManager.UiTests.Agy."+Guid.NewGuid().ToString("N"));
+                var agySource=new FakeSource();var agyNotices=new List<string>();var agyByHand=new List<bool>();var agyPending=new TaskCompletionSource<ServiceUsage>();
+                var quota=new ServiceUsage{Name="Antigravity",Plan="",Source="オンライン",RecordedAt=DateTimeOffset.Now};
+                foreach(string group in new[]{"Gemini","Claude・GPT"}){quota.Windows.Add(UsageWindow.Grouped(UsageSpan.FiveHour,group,0,null));quota.Windows.Add(UsageWindow.Grouped(UsageSpan.Week,group,96,DateTimeOffset.Now.AddDays(2)));}
+                using(var agyRow=new UsageRow{Width=388,Height=160})using(var image=new Bitmap(388,160)) {
+                    agyRow.Usage=quota;agyRow.DrawToBitmap(image,new Rectangle(0,0,388,160));
+                    Assert(UsageRow.GroupExtra(quota)==44&&UsageRow.GroupExtra(ServiceUsage.Empty("Claude",""))==0&&UsageRow.Caption(quota.Windows[1],2)=="週"&&agyRow.AccessibleName.Contains("週（Gemini） 96%")&&agyRow.AccessibleName.Contains("5時間（Claude・GPT） 0% 未使用"),"A row with two model groups paints one line for each and names all its windows");
+                }
+                context=new TrayContext(false,agyShow,agySource,new ThemeSettings(Path.Combine(agyFixture,"settings.ini")),new FakeLogin(),null,text=>agyNotices.Add(text),agySnapshots,null,antigravitySource:(token,byHand)=>{agyByHand.Add(byHand);return agyPending.Task;});
+                var agyPopup=Field<PopupForm>(context,"popup");var agyRefresh=Field<Button>(agyPopup,"refresh");
+                Func<UsageRow[]> agyRows=()=>Field<UsageRow[]>(agyPopup,"rows");
+                Func<ServiceUsage[]> three=()=>{var value=ServiceUsage.Empty("Codex","");value.Windows[0].Percent=41;return new[]{ServiceUsage.Empty("Claude",""),value,ServiceUsage.Empty("Grok","")};};
+                Assert(Pump(()=>agySource.Calls==1),"Tray with Antigravity starts its first refresh");
+                agySource.Complete(three());
+                Assert(Pump(()=>agyRows()[1].AccessibleName.Contains("41%")&&Field<string>(agySnapshots,"latest").Contains("41"))&&agyRows().Length==3&&!agyRefresh.Enabled,"The other services are shown and shared while Antigravity is still being read");
+                agyPending.SetResult(quota);
+                Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==4&&agyRows()[3].AccessibleName.StartsWith("Antigravity")&&agyRows()[3].Top>=agyRows()[2].Bottom&&!agyByHand[0],"Antigravity follows as a fourth row");
+                Assert(agyNotices.Count==1&&agyNotices[0].Contains("Antigravity")&&agyRows()[3].AccessibleDescription.Contains("週（Claude・GPT）：使用量96%"),"High Antigravity usage is announced and shown");
+                Assert(!Field<string>(agySnapshots,"latest").Contains("Antigravity"),"Installed plugins still get three services");
+                var agyTask=new TaskCompletionSource<ServiceUsage>();agyTask.SetException(new InvalidOperationException("x"));agyPending=agyTask;
+                agyRefresh.PerformClick();Assert(Pump(()=>agySource.Calls==2)&&agyByHand[1],"Refresh by hand also reads Antigravity by hand");
+                agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==4&&agyRows()[1].AccessibleName.Contains("41%"),"A problem with Antigravity leaves every row as it was");
+                agyPending=new TaskCompletionSource<ServiceUsage>();agyPending.SetResult(null);
+                agyRefresh.PerformClick();Assert(Pump(()=>agySource.Calls==3),"Third refresh with Antigravity starts");
+                agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==3&&agyPopup.Height<=Screen.FromControl(agyPopup).WorkingArea.Height,"The row goes away when the Antigravity CLI is removed");
+                context.ExitThread();context=null;agySnapshots.Dispose();
+            }
             // Starting at sign-in: the tray menu shows and changes the entry, which starts this app in the background.
             using(var startupShow=new EventWaitHandle(false,EventResetMode.AutoReset))
             {

@@ -19,11 +19,8 @@ namespace AIUsageManager
             // Each official installer's own location first; Claude Code's native installer uses %USERPROFILE%\.local\bin.
             candidates.Add(service == "Grok" ? Path.Combine(profile, ".grok", "bin", executable) :
                 service == "Claude" ? Path.Combine(profile, ".local", "bin", executable) : Path.Combine(localAppData, "Programs", "OpenAI", "Codex", "bin", executable));
-            foreach (string item in (searchPath ?? "").Split(';'))
+            foreach (string directory in SearchFolders(searchPath))
             {
-                string directory = item.Trim().Trim('"');
-                // Do not search the current project or relative PATH entries for executables.
-                if (directory.Length < 3 || !Path.IsPathRooted(directory) || directory[1] != ':' || directory[2] != '\\') continue;
                 try {
                     candidates.Add(Path.Combine(directory, executable));
                     if(service=="Codex") {
@@ -44,6 +41,16 @@ namespace AIUsageManager
                 };
             }
             return null;
+        }
+
+        // The folders of PATH to look for an executable in: never the current project or a relative entry.
+        internal static IEnumerable<string> SearchFolders(string searchPath)
+        {
+            foreach (string item in (searchPath ?? "").Split(';'))
+            {
+                string directory = item.Trim().Trim('"');
+                if (directory.Length >= 3 && directory.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathRooted(directory) && directory[1] == ':' && directory[2] == '\\') yield return directory;
+            }
         }
 
         public Task<string> LoginAsync(string service)

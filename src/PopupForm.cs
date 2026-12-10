@@ -30,7 +30,10 @@ namespace AIUsageManager
         // Each service's official CLI handles its own login (Claude: claude auth login, Codex: codex login, Grok: grok login).
         internal static bool ShowsLogin(ServiceUsage value) { return value.NeedsLogin&&(value.Name=="Claude"||value.Name=="Codex"||value.Name=="Grok"); }
         // Full names fit two columns; with three or more windows the short names (5h, 週, Fable) are used.
-        internal static string Caption(UsageWindow window,int count) { return count>=3?window.ShortLabel:window.Label; }
+        internal static string Caption(UsageWindow window,int count) { return window.Group!=null?window.SpanLabel:count>=3?window.ShortLabel:window.Label; }
+        // A service with limits for groups of models (Antigravity) has one line per group; each line after the first adds this height.
+        const int GroupLine=44;
+        internal static int GroupExtra(ServiceUsage value) { return Math.Max(0,value.Windows.Select(w=>w.Group).Distinct().Count()-1)*GroupLine; }
         // Four columns are too narrow for "リセットまで 2日 3時間"; use the short form there.
         internal static string ResetText(UsageWindow window,int count,DateTimeOffset now) { return count>=4?UsageText.CompactReset(window,now):UsageText.Reset(window,now); }
         public UsageRow() {
@@ -59,36 +62,31 @@ namespace AIUsageManager
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             float scale=Width/388f;g.ScaleTransform(scale,scale);
             Artwork.Provider(g,usage.Name,0,14,palette);
-            Artwork.Text(g,usage.Name,14,true,palette.Ink,new RectangleF(39,11,60,23),false);
-            Artwork.Text(g,usage.Plan+(string.IsNullOrEmpty(usage.PlanNote)?"":" *"),11,false,palette.Muted,new RectangleF(104,12,160,23),false);
+            float nameWidth;
+            using(var font=Artwork.Font(14,true))nameWidth=Math.Max(60,(float)Math.Ceiling(g.MeasureString(usage.Name,font).Width));
+            Artwork.Text(g,usage.Name,14,true,palette.Ink,new RectangleF(39,11,nameWidth,23),false);
+            Artwork.Text(g,usage.Plan+(string.IsNullOrEmpty(usage.PlanNote)?"":" *"),11,false,palette.Muted,new RectangleF(44+nameWidth,12,220-nameWidth,23),false);
             bool online=usage.Source=="オンライン";
             using(var b=new SolidBrush(online?palette.Blue:palette.Muted))g.FillEllipse(b,302,21,5,5);
             Artwork.Text(g,string.IsNullOrEmpty(usage.Source)?"未取得":usage.Source,10,false,palette.Muted,new RectangleF(310,14,78,19),false);
             // The number of windows depends on the plan (e.g. Claude Max: 5時間, 週, 週（Fable）).
-            int count=usage.Windows.Count;float column=348f/Math.Max(1,count);
-            if(count==0)Artwork.Text(g,"未取得",11,false,palette.Muted,new RectangleF(39,41,120,20),false);
-            for(int i=0;i<count;i++)
+            if(usage.Windows.Count==0)Artwork.Text(g,"未取得",11,false,palette.Muted,new RectangleF(39,41,120,20),false);
+            float top=0;
+            foreach(var group in usage.Windows.GroupBy(w=>w.Group))
             {
-                var w=usage.Windows[i];float left=39+i*column;
-                bool expired=w.ResetsAt.HasValue && w.ResetsAt.Value<=DateTimeOffset.Now;
-                Color fill=w.Percent>=80?palette.Red:palette.Fill;
-                string caption=Caption(w,count);
-                float labelWidth=caption.Length<=3?(count==1?25:35):(count>=3?42:Math.Min(column-90,10+caption.Length*9));
-                Artwork.Text(g,caption,11,false,palette.Muted,new RectangleF(left,41,labelWidth,20),false);
-                Artwork.Text(g,UsageText.Percent(w.Percent),12,true,w.Percent.HasValue?fill:palette.Muted,new RectangleF(left+column-60,40,51,20),true);
-                // A bar shorter than 12 px only looks like a dot; the percentage alone is clearer then.
-                float barLeft=left+labelWidth+1,barWidth=column-labelWidth-59;bool bar=barWidth>=12;
-                if(bar&&w.Percent.HasValue)Artwork.Pill(g,palette.Track,new RectangleF(barLeft,49,barWidth,5));
-                if(bar&&w.Percent.HasValue && w.Percent>0)Artwork.Pill(g,fill,new RectangleF(barLeft,49,(float)(barWidth*Math.Min(100,w.Percent.Value)/100),5));
-                if(bar&&!w.Percent.HasValue)Artwork.Text(g,"—",10,false,palette.Muted,new RectangleF(barLeft,41,barWidth,18),false);
-                Artwork.Text(g,ResetText(w,count,DateTimeOffset.Now),10,false,expired?palette.Red:palette.Muted,new RectangleF(left,63,column-6,18),false);
+                var line=group.ToArray();float start=39;
+                if(group.Key!=null){Artwork.Text(g,group.Key,11,false,palette.Ink,new RectangleF(39,41+top,78,20),false);start=117;}
+                float column=(387-start)/line.Length;
+                for(int i=0;i<line.Length;i++)PaintWindow(g,line[i],line.Length,start+i*column,column,top);
+                top+=GroupLine;
             }
+            int extra=GroupExtra(usage);
             string stamp=Stamp(usage);
             bool old=usage.RecordedAt.HasValue && DateTimeOffset.Now-usage.RecordedAt.Value>TimeSpan.FromMinutes(15);
             if(old)stamp+="  ·  保存された値";
-            Artwork.Text(g,stamp,10,false,palette.Muted,new RectangleF(39,87,349,18),false);
-            if(!string.IsNullOrEmpty(usage.Status))Artwork.Text(g,usage.Status,10,false,palette.Warning,new RectangleF(39,105,usage.NeedsLogin?253:349,18),false);
-            float warningTop=string.IsNullOrEmpty(usage.Status)?110:128;
+            Artwork.Text(g,stamp,10,false,palette.Muted,new RectangleF(39,87+extra,349,18),false);
+            if(!string.IsNullOrEmpty(usage.Status))Artwork.Text(g,usage.Status,10,false,palette.Warning,new RectangleF(39,105+extra,usage.NeedsLogin?253:349,18),false);
+            float warningTop=(string.IsNullOrEmpty(usage.Status)?110:128)+extra;
             foreach(var alert in UsageAlerts.ForDisplay(usage,DateTimeOffset.Now)) {
                 Color ink=alert.Informational?palette.Blue:alert.Threshold>=95?palette.Red:palette.Warning;
                 int height=AlertHeight(alert);
@@ -103,10 +101,25 @@ namespace AIUsageManager
             }
             using(var pen=new Pen(palette.Separator))g.DrawLine(pen,39,Height/scale-1,388,Height/scale-1);
         }
+        void PaintWindow(Graphics g,UsageWindow w,int count,float left,float column,float top)
+        {
+            bool expired=w.ResetsAt.HasValue && w.ResetsAt.Value<=DateTimeOffset.Now;
+            Color fill=w.Percent>=80?palette.Red:palette.Fill;
+            string caption=Caption(w,count);
+            float labelWidth=caption.Length<=3?(count==1?25:35):(count>=3?42:Math.Min(column-90,10+caption.Length*9));
+            Artwork.Text(g,caption,11,false,palette.Muted,new RectangleF(left,41+top,labelWidth,20),false);
+            Artwork.Text(g,UsageText.Percent(w.Percent),12,true,w.Percent.HasValue?fill:palette.Muted,new RectangleF(left+column-60,40+top,51,20),true);
+            // A bar shorter than 12 px only looks like a dot; the percentage alone is clearer then.
+            float barLeft=left+labelWidth+1,barWidth=column-labelWidth-59;bool bar=barWidth>=12;
+            if(bar&&w.Percent.HasValue)Artwork.Pill(g,palette.Track,new RectangleF(barLeft,49+top,barWidth,5));
+            if(bar&&w.Percent.HasValue && w.Percent>0)Artwork.Pill(g,fill,new RectangleF(barLeft,49+top,(float)(barWidth*Math.Min(100,w.Percent.Value)/100),5));
+            if(bar&&!w.Percent.HasValue)Artwork.Text(g,"—",10,false,palette.Muted,new RectangleF(barLeft,41+top,barWidth,18),false);
+            Artwork.Text(g,ResetText(w,count,DateTimeOffset.Now),10,false,expired?palette.Red:palette.Muted,new RectangleF(left,63+top,column-6,18),false);
+        }
     }
     public sealed class PopupForm : Form
     {
-        readonly UsageRow[] rows={new UsageRow(),new UsageRow(),new UsageRow()};
+        UsageRow[] rows=new UsageRow[0];
         readonly Button refresh=new Button(),close=new Button();
         readonly Panel content=new Panel {AutoScroll=true,TabStop=true,AccessibleName="サービスごとの使用量と警告"};
         readonly ToolTip tips=new ToolTip();
@@ -126,7 +139,6 @@ namespace AIUsageManager
             AutoScaleMode=AutoScaleMode.None;BackColor=Color.White;DoubleBuffered=true;KeyPreview=true;
             AccessibleName="AI 使用量";
             Controls.Add(content);
-            foreach(var row in rows){content.Controls.Add(row);row.LoginRequested+=name=>{if(LoginRequested!=null)LoginRequested(name);};}
             ConfigureButton(refresh,"更新", "使用量を更新 (F5)");ConfigureButton(close,"×","閉じる (Esc)");
             tips.OwnerDraw=true;
             tips.Draw+=(s,e)=> {
@@ -162,8 +174,21 @@ namespace AIUsageManager
             Invalidate(true);
         }
         void ApplyWindowTheme() { int dark=palette.IsDark?1:0;DwmSetWindowAttribute(Handle,20,ref dark,4); }
+        // One row per service: Claude, Codex and Grok, and Antigravity when its CLI is installed.
+        void FitRows(int count)
+        {
+            if(count==rows.Length)return;
+            var kept=rows.Take(count).ToList();
+            foreach(var row in rows.Skip(count)){tips.SetToolTip(row,null);content.Controls.Remove(row);row.Dispose();}
+            while(kept.Count<count) {
+                var row=new UsageRow();row.ApplyTheme(palette);row.LoginRequested+=name=>{if(LoginRequested!=null)LoginRequested(name);};
+                content.Controls.Add(row);kept.Add(row);
+            }
+            rows=kept.ToArray();
+        }
         public void SetUsage(ServiceUsage[] values)
         {
+            FitRows(values.Length);
             for(int i=0;i<rows.Length;i++) { rows[i].Usage=values[i];tips.SetToolTip(rows[i],rows[i].AccessibleName+"\n"+rows[i].AccessibleDescription); }
             LayoutRows();Invalidate();if(Visible)ClampToScreen();
         }
@@ -234,7 +259,7 @@ namespace AIUsageManager
         void LayoutRows() { LayoutRows(Screen.FromControl(this).WorkingArea); }
         void LayoutRows(Rectangle area)
         {
-            var heights=rows.Select(row=>(string.IsNullOrEmpty(row.Usage.Status)?116:134)+UsageAlerts.ForDisplay(row.Usage,DateTimeOffset.Now).Sum(a=>UsageRow.AlertHeight(a)+6)).ToArray();
+            var heights=rows.Select(row=>(string.IsNullOrEmpty(row.Usage.Status)?116:134)+UsageRow.GroupExtra(row.Usage)+UsageAlerts.ForDisplay(row.Usage,DateTimeOffset.Now).Sum(a=>UsageRow.AlertHeight(a)+6)).ToArray();
             int total=heights.Sum(height=>P(height)),extra=P(WaitingHeight());
             int available=Math.Max(P(80),area.Height-P(16)-P(112)-extra);
             int viewport=Math.Min(total,available),y=0,scroll=-content.AutoScrollPosition.Y;

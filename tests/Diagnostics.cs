@@ -19,6 +19,8 @@ internal static class Diagnostics
         if(args.Contains("--live"))
         {
             using(var client=UsageService.CreateHttpClient())values=new UsageService(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),client).FetchAllAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var antigravity=new AntigravityUsage().FetchAsync(CancellationToken.None,false).GetAwaiter().GetResult();
+            if(antigravity!=null)values=values.Concat(new[]{antigravity}).ToArray();
         }
         else
         {
