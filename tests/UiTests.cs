@@ -723,6 +723,14 @@ internal static class UiTests
                 var single=new ServiceUsage{Name="Claude",Plan="Ultra",Source="オンライン",RecordedAt=DateTimeOffset.Now};single.Windows.Add(UsageWindow.Week(40,DateTimeOffset.Now.AddDays(3)));
                 paintRow.Usage=single;using(var image=new Bitmap(388,110))paintRow.DrawToBitmap(image,new Rectangle(0,0,388,110));
                 Assert(paintRow.AccessibleName.Contains("週 40%")&&!paintRow.AccessibleName.Contains("5時間"),"Popup row with one window paints without a 5-hour column");
+                var paced=new ServiceUsage{Name="Claude",Plan="Ultra",Source="オンライン",RecordedAt=DateTimeOffset.Now};paced.Windows.Add(UsageWindow.Week(82,DateTimeOffset.Now.AddDays(1)));
+                paced.Windows[0].Pace=UsagePace.Adaptive(paced.Windows[0],DateTimeOffset.Now,10.91/24,0.2,0.6,144.58,7,14,16.27,24,true,new[]{0.2,0.6,0.2},"");
+                var pacedAlert=UsageAlerts.ForDisplay(paced,DateTimeOffset.Now).Single();
+                var asLong=new UsageAlert{Informational=true,Title=pacedAlert.Title,Detail=pacedAlert.Detail,Brief=pacedAlert.Detail};
+                Assert(UsageRow.AlertHeight(pacedAlert)<=66&&UsageRow.AlertHeight(asLong)>=90,"A forecast box shows its short line in at most two lines, not the full text ("+UsageRow.AlertHeight(pacedAlert)+" / "+UsageRow.AlertHeight(asLong)+")");
+                paintRow.Usage=paced;using(var image=new Bitmap(388,200))paintRow.DrawToBitmap(image,new Rectangle(0,0,388,200));
+                var tipLines=paintRow.TipText.Split('\n');
+                Assert(tipLines.Contains(pacedAlert.Title)&&paintRow.TipText.Contains(pacedAlert.Detail)&&tipLines.All(line=>line.Length<=70),"Pointing at a row shows each forecast's title on its own line and its full text");
                 paintRow.Dispose();
                 var timer=Field<System.Windows.Forms.Timer>(context,"refreshTimer");
                 var themes=Field<ToolStripMenuItem>(context,"themeMenu");var menu=Field<ContextMenuStrip>(context,"menu");

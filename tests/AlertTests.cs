@@ -92,6 +92,34 @@ internal static partial class Tests
             var fast=Observed(30,T.AddSeconds(10),T.AddDays(1));Assert(Observe(a,fast,T.AddSeconds(10)).Length==0 && fast.Windows[0].Alert==null);
             var value=Observed(32,T.AddMinutes(5),T.AddDays(1));var notices=Observe(a,value,T.AddMinutes(5));
             Assert(notices.Length==1 && value.Windows[0].Alert.RapidIncrease && value.Windows[0].Alert.Detail.Contains("12"));
+            Assert(value.Windows[0].Alert.Brief.StartsWith("急増：直近5分で +12ポイント"));
+        });
+        Check("The popup's short line keeps the rate and the 100% time and leaves the explanations to the full text",()=> {
+            var reset=T.AddDays(2);
+            var pace=UsagePace.Adaptive(UsageWindow.Week(82,reset),T,10.91/24,0.2,0.6,144.58,7,14,16.27,24,true,new[]{0.2,0.6,0.2},"");
+            Assert(pace.Brief.StartsWith("推定 +10.91ポイント/日") && pace.Brief.Contains("100%：約1.6日") && !pace.Brief.Contains("\n") &&
+                !pace.Brief.Contains("目安幅") && !pace.Brief.Contains("平均誤差") && !pace.Brief.Contains("履歴") && pace.Detail.Contains("平均誤差") && pace.Detail.Contains("目安幅"));
+            var hourly=UsagePace.Adaptive(UsageWindow.FiveHour(70,T.AddHours(4)),T,10,8,12,3,1,5,2,1,true,new[]{0.2,0.6,0.2},"");
+            Assert(hourly.Brief.StartsWith("推定 +10ポイント/時間") && !hourly.Brief.Contains("リセットが先"));
+            var unsaved=UsagePace.Adaptive(UsageWindow.Week(82,reset),T,0.45,0.2,0.6,144,7,14,16,24,true,new[]{0.2,0.6,0.2},"履歴を保存できません（今回の起動中のみ学習）");
+            Assert(unsaved.Brief.EndsWith("\n履歴を保存できません（今回の起動中のみ学習）"));
+            Assert(UsagePace.Learning(UsageWindow.Week(36,reset),3,1,"").Brief=="週の目安には24時間分以上の観測が必要です");
+            Assert(UsagePace.Learning(UsageWindow.FiveHour(36,T.AddHours(4)),0.2,1,"").Brief=="目安には30分以上・3回以上の観測が必要です");
+            Assert(UsagePace.Learning(UsageWindow.Week(36,null),0,0,"リセット時刻を確認できるまで予測を保留します").Brief=="リセット時刻を確認できるまで予測を保留します");
+        });
+        Check("Alerts carry the short line for the popup and keep the full text",()=> {
+            var value=Observed(92,T,T.AddDays(2));
+            value.Windows[0].Pace=UsagePace.Adaptive(value.Windows[0],T,0.5,0.3,0.7,100,5,10,3,24,true,new[]{0.2,0.6,0.2},"");
+            var alert=UsageAlerts.Current(value,value.Windows[0],T);
+            Assert(alert.Brief==value.Windows[0].Pace.Brief && alert.Detail.Contains("平均誤差") && !alert.Brief.Contains("平均誤差"));
+            var calm=Observed(48,T,T.AddDays(2));
+            calm.Windows[0].Pace=UsagePace.Adaptive(calm.Windows[0],T,0.5,0.3,0.7,100,5,10,3,24,true,new[]{0.2,0.6,0.2},"");
+            var shown=UsageAlerts.ForDisplay(calm,T);
+            Assert(shown.Length==1 && shown[0].Informational && shown[0].Brief==calm.Windows[0].Pace.Brief && shown[0].Detail==calm.Windows[0].Pace.Detail);
+            var full=Observed(100,T,T.AddDays(1));var limit=UsageAlerts.Current(full,full.Windows[0],T);
+            Assert(limit.Brief==limit.Detail && limit.Brief.StartsWith("リセット予定"));
+            var bare=Observed(91,T,T.AddDays(1));var near=UsageAlerts.Current(bare,bare.Windows[0],T);
+            Assert(near.Brief==near.Detail && near.Brief.StartsWith("リセットまで"));
         });
         Check("Early observations cannot trigger a long-range forecast notification",()=> {
             var a=new UsageAlerts();Observe(a,Observed(20,T,T.AddHours(3)),T);
