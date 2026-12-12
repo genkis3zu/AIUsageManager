@@ -8,7 +8,8 @@ namespace AIUsageManager
     {
         public double PointsPerHour;
         public DateTimeOffset? At90, At95, At100;
-        public string Summary, Detail, TargetText;
+        // Detail is the full explanation (hover text, notifications, Stream Deck); Brief is the line or two the popup box shows.
+        public string Summary, Detail, TargetText, Brief;
         public bool IsLearning, CanNotify;
         public double LowerRate, UpperRate, ErrorPoints;
         public int ValidationCount;
@@ -36,10 +37,11 @@ namespace AIUsageManager
         }
         internal static UsagePace Learning(UsageWindow window,double hours,int days,string storage)
         {
+            string needed=window.Span==UsageSpan.Week?"週の目安には24時間分以上の観測が必要です":"目安には30分以上・3回以上の観測が必要です";
             return new UsagePace {IsLearning=true,Summary="学習中 · 観測"+Number(hours)+"時間",TargetText="予測は学習中",
                 Detail="現在"+Number(window.Percent.GetValueOrDefault())+"%。予測は学習中（観測"+days+"日・"+Number(hours)+"時間）。\n"+
-                (window.Span==UsageSpan.Week?"週の目安には24時間分以上の観測が必要です。":"目安には30分以上・3回以上の観測が必要です。")+
-                "休止時間も含めて傾向を学びます。"+(string.IsNullOrEmpty(storage)?"":"\n"+storage)};
+                needed+"。休止時間も含めて傾向を学びます。"+(string.IsNullOrEmpty(storage)?"":"\n"+storage),
+                Brief=string.IsNullOrEmpty(storage)?needed:storage};
         }
         static string Range(int target,double percent,double low,double high,DateTimeOffset at)
         {
@@ -59,7 +61,9 @@ namespace AIUsageManager
             string unit=window.Span==UsageSpan.Week?"日":"時間";
             var central=next==90?pace.At90:next==95?pace.At95:pace.At100;
             if(central.HasValue&&window.ResetsAt.HasValue&&central>=window.ResetsAt)pace.Summary+="・リセットが先";
-            pace.Detail="現在"+Number(percent)+"%。履歴"+days+"日・観測"+Number(hours)+"時間。推定 +"+Number(rate*(window.Span==UsageSpan.Week?24:1))+"ポイント/"+unit+"\n"+
+            string estimate="推定 +"+Number(rate*(window.Span==UsageSpan.Week?24:1))+"ポイント/"+unit;
+            pace.Brief=estimate+" · "+Milestone(100,percent,pace.At100,at,window.ResetsAt)+(string.IsNullOrEmpty(storage)?"":"\n"+storage);
+            pace.Detail="現在"+Number(percent)+"%。履歴"+days+"日・観測"+Number(hours)+"時間。"+estimate+"\n"+
                 Range(90,percent,low,high,at)+" / "+Range(95,percent,low,high,at)+"\n"+
                 Milestone(100,percent,pace.At100,at,window.ResetsAt)+"。目安幅は過去の誤差と推定方法の差から算出。\n"+
                 "検証"+count+"件："+Number(horizon)+"時間先の平均誤差 "+(count>0?Number(error)+"ポイント":"未評価")+

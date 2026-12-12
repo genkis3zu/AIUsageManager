@@ -14,6 +14,8 @@ namespace AIUsageManager
         ServiceUsage usage;
         readonly Button login = new Button { Text="ログイン", FlatStyle=FlatStyle.Flat, Cursor=Cursors.Hand, Visible=false };
         public event Action<string> LoginRequested;
+        // The text shown when pointing at the row: each box's title on its own line, then its full text.
+        public string TipText { get; private set; }
         public ServiceUsage Usage
         {
             get { return usage; }
@@ -23,7 +25,9 @@ namespace AIUsageManager
                 login.Visible=ShowsLogin(value);
                 login.AccessibleName=value.Name+" にログイン";
                 AccessibleName=value.Name+" "+value.Plan+" "+string.Join("、",value.Windows.Select(w=>w.Label+" "+UsageText.Percent(w.Percent)+" "+UsageText.Reset(w,DateTimeOffset.Now)));
-                AccessibleDescription=Stamp(value)+" "+value.Status+" "+value.PlanNote+" "+string.Join("。",UsageAlerts.ForDisplay(value,DateTimeOffset.Now).Select(a=>a.Title+"。"+a.Detail));
+                var alerts=UsageAlerts.ForDisplay(value,DateTimeOffset.Now);
+                AccessibleDescription=Stamp(value)+" "+value.Status+" "+value.PlanNote+" "+string.Join("。",alerts.Select(a=>a.Title+"。"+a.Detail));
+                TipText=string.Join("\n",new[]{AccessibleName,Stamp(value),value.Status,value.PlanNote}.Concat(alerts.SelectMany(a=>new[]{a.Title,a.Detail})).Where(t=>!string.IsNullOrEmpty(t)));
                 Invalidate();
             }
         }
@@ -50,11 +54,12 @@ namespace AIUsageManager
         public void ApplyTheme(ThemePalette value) { palette=value;BackColor=value.Surface;ForeColor=value.Ink;login.BackColor=value.Surface;login.ForeColor=value.Blue;login.FlatAppearance.MouseOverBackColor=value.Hover;Invalidate(); }
         static string Stamp(ServiceUsage value)
         { return value.RecordedAt.HasValue ? "取得 "+value.RecordedAt.Value.ToLocalTime().ToString("MM/dd HH:mm:ss") : (value.HasData ? "取得時刻不明" : "取得時刻 —"); }
+        static string Shown(UsageAlert alert) { return string.IsNullOrEmpty(alert.Brief)?alert.Detail:alert.Brief; }
         internal static int AlertHeight(UsageAlert alert)
         {
             using(var bitmap=new Bitmap(1,1))using(var g=Graphics.FromImage(bitmap))
             using(var font=new Font("Yu Gothic UI",10,FontStyle.Regular,GraphicsUnit.Pixel))
-                return Math.Max(62,(int)Math.Ceiling(g.MeasureString(alert.Detail,font,329).Height)+35);
+                return Math.Max(62,(int)Math.Ceiling(g.MeasureString(Shown(alert),font,329).Height)+35);
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -96,7 +101,7 @@ namespace AIUsageManager
                 using(var font=new Font("Yu Gothic UI",10,FontStyle.Regular,GraphicsUnit.Pixel))
                 using(var brush=new SolidBrush(palette.Ink))
                 using(var format=new StringFormat {Trimming=StringTrimming.EllipsisCharacter})
-                    g.DrawString(alert.Detail,font,brush,new RectangleF(49,warningTop+27,329,height-30),format);
+                    g.DrawString(Shown(alert),font,brush,new RectangleF(49,warningTop+27,329,height-30),format);
                 warningTop+=height+6;
             }
             using(var pen=new Pen(palette.Separator))g.DrawLine(pen,39,Height/scale-1,388,Height/scale-1);
@@ -189,7 +194,7 @@ namespace AIUsageManager
         public void SetUsage(ServiceUsage[] values)
         {
             FitRows(values.Length);
-            for(int i=0;i<rows.Length;i++) { rows[i].Usage=values[i];tips.SetToolTip(rows[i],rows[i].AccessibleName+"\n"+rows[i].AccessibleDescription); }
+            for(int i=0;i<rows.Length;i++) { rows[i].Usage=values[i];tips.SetToolTip(rows[i],rows[i].TipText); }
             LayoutRows();Invalidate();if(Visible)ClampToScreen();
         }
         public void SetRefresh(bool isBusy,DateTimeOffset? next)

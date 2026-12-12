@@ -11,7 +11,8 @@ namespace AIUsageManager
         public int Threshold;
         public bool RapidIncrease, Forecast, Informational;
         public DateTimeOffset? ForecastAt;
-        public string Title = "", Detail = "", Compact = "";
+        // Detail is the full text; Brief is what the popup box shows (the forecast's explanations are left to Detail).
+        public string Title = "", Detail = "", Compact = "", Brief = "";
     }
     public sealed class UsageNotice
     {
@@ -63,14 +64,15 @@ namespace AIUsageManager
             else if(threshold>=90) { alert.Title=label+"使用量"+Number(window.Percent.Value)+"%・残り"+Number(Math.Max(0,100-window.Percent.Value))+"%";alert.Compact=label+(threshold>=95?"上限目前":"残りわずか"); }
             else if(forecast.HasValue) { alert.Title=label+Number(window.Percent.Value)+"% · "+window.Pace.TargetText+"（推定）";alert.Compact=label+"上限予測"; }
             else { alert.Title=label+"使用量が急増しています";alert.Compact=label+"急増"; }
-            var details=new List<string>();
+            var details=new List<string>();var briefs=new List<string>();
             if(threshold>=100)details.Add(window.ResetsAt.HasValue?"リセット予定："+window.ResetsAt.Value.ToLocalTime().ToString("MM/dd HH:mm"):"リセット時刻は未取得です");
             else {
                 if(rapid)details.Add("急増：直近"+Number(minutes)+"分で +"+Number(rise)+"ポイント");
-                if(window.Pace!=null)details.Add(window.Pace.Detail);
+                briefs.AddRange(details);
+                if(window.Pace!=null){details.Add(window.Pace.Detail);briefs.Add(window.Pace.Brief);}
                 if(details.Count==0)details.Add(window.ResetsAt.HasValue?"リセットまで "+Duration(window.ResetsAt.Value-at):"使用量を抑える目安です");
             }
-            alert.Detail=string.Join("。",details);return alert;
+            alert.Detail=string.Join("。",details);alert.Brief=briefs.Count==0?alert.Detail:string.Join("。",briefs);return alert;
         }
         public UsageNotice[] Observe(ServiceUsage[] values, DateTimeOffset now, NotificationMode mode)
         {
@@ -131,7 +133,7 @@ namespace AIUsageManager
         { return service.Windows.Select(w=> {
             var alert=ForWindow(service,w,now);if(alert!=null)return alert;
             var pace=PaceForWindow(service,w,now);
-            return pace==null?null:new UsageAlert {Informational=true,Title=w.Label+"："+pace.Summary,Detail=pace.Detail,Compact=w.Label+"："+pace.TargetText};
+            return pace==null?null:new UsageAlert {Informational=true,Title=w.Label+"："+pace.Summary,Detail=pace.Detail,Brief=pace.Brief,Compact=w.Label+"："+pace.TargetText};
         }).Where(a=>a!=null).ToArray(); }
         public static UsagePace PaceForWindow(ServiceUsage service,UsageWindow window,DateTimeOffset now)
         { return Fresh(service,window,now)?window.Pace:null; }
