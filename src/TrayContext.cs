@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace AIUsageManager
 {
-    internal sealed class TrayContext : ApplicationContext
+    internal sealed class TrayContext : ApplicationContext, ISettingsHost
     {
         readonly NotifyIcon tray;
         readonly PopupForm popup = new PopupForm();
@@ -23,12 +23,13 @@ namespace AIUsageManager
         readonly EventWaitHandle showEvent;
         readonly RegisteredWaitHandle showWait;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly ToolStripMenuItem themeMenu = new ToolStripMenuItem("テーマ");
         readonly ToolStripMenuItem widgetMenu = new ToolStripMenuItem("Windows ウィジェット");
+        // 設定…: the input window key, the theme, the two kinds of notice and starting at sign-in, in one window.
+        readonly ToolStripMenuItem settingsMenu = new ToolStripMenuItem("設定…");
+        SettingsForm settingsWindow;
         readonly ThemeSettings settings;
         readonly ILoginLauncher loginLauncher;
         readonly ToolStripMenuItem loginMenu = new ToolStripMenuItem("ログイン");
-        readonly ToolStripMenuItem notificationMenu = new ToolStripMenuItem("通知");
         readonly UsageAlerts alerts;
         readonly ToolStripMenuItem learningMenu = new ToolStripMenuItem("予測の学習");
         readonly Action<string> notify;
@@ -49,10 +50,7 @@ namespace AIUsageManager
         readonly WaitingTracker waitingTracker=new WaitingTracker();
         readonly WaitingReminders waitingReminders=new WaitingReminders();
         readonly System.Windows.Forms.Timer waitingTimer=new System.Windows.Forms.Timer { Interval = 5000 };
-        readonly ToolStripMenuItem waitingMenu=new ToolStripMenuItem("対応待ちの通知");
-        readonly ToolStripMenuItem startupMenu=new ToolStripMenuItem("Windowsのサインイン時に起動");
         readonly IStartupStore startup;
-        readonly Action<string> warnStartup;
         readonly Action<string> waitingNotify;
         WaitingList latestWaiting;
         string waitingSignature="";
@@ -73,7 +71,7 @@ namespace AIUsageManager
             : this(show,signal,source,themeSettings,launcher,loginSignals,null) { }
         internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification)
             : this(show,signal,source,themeSettings,launcher,loginSignals,notification,null,null) { }
-        internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification, SnapshotServer snapshotServer, EventWaitHandle refreshSignal, Func<CancellationToken,Task<ProviderStatus[]>> statusSource=null, IWaitingSource waitingSource=null, Action<string> waitingNotification=null, IStartupStore startupStore=null, string nowDoingHotkey=null, Action<string> startupWarning=null, NowDoingSettings nowDoing=null, Func<CancellationToken,bool,Task<ServiceUsage>> antigravitySource=null)
+        internal TrayContext(bool show, EventWaitHandle signal, IUsageSource source, ThemeSettings themeSettings, ILoginLauncher launcher, EventWaitHandle[] loginSignals, Action<string> notification, SnapshotServer snapshotServer, EventWaitHandle refreshSignal, Func<CancellationToken,Task<ProviderStatus[]>> statusSource=null, IWaitingSource waitingSource=null, Action<string> waitingNotification=null, IStartupStore startupStore=null, string nowDoingHotkey=null, NowDoingSettings nowDoing=null, Func<CancellationToken,bool,Task<ServiceUsage>> antigravitySource=null)
         {
             // now_doing_ai_done=on: finished AI work goes to the 日中ログ of the diary in now_doing_note.
             this.nowDoing=nowDoing;
@@ -104,25 +102,12 @@ namespace AIUsageManager
             notify=notification??(text=>tray.ShowBalloonTip(8000,"AI 使用量の警告",text,ToolTipIcon.Warning));
             tray.BalloonTipClicked+=(s,e)=>ShowPopup();
             waitingNotify=waitingNotification??(text=>tray.ShowBalloonTip(8000,"対応待ち",text,ToolTipIcon.Info));
-            warnStartup=startupWarning??(text=>tray.ShowBalloonTip(8000,"サインイン時の起動",text,ToolTipIcon.Warning));
             menu.Items.Add("使用量を表示",null,(s,e)=>ShowPopup());
             menu.Items.Add("更新",null,async (s,e)=>await RefreshUsage(true));
             // The まだのこと window, only for someone who has set up the reminder script.
             if(nowDoing!=null&&nowDoing.Reminder!=null)menu.Items.Add("まだのこと",null,(s,e)=>OpenReminder());
             foreach(string name in LoginServices) { string serviceName=name;loginMenu.DropDownItems.Add(name+" にログイン",null,async(s,e)=>await Login(serviceName)); }
             menu.Items.Add(loginMenu);
-            AddThemeChoice("Windowsに合わせる",ThemeMode.System);
-            AddThemeChoice("ライト",ThemeMode.Light);
-            AddThemeChoice("ダーク",ThemeMode.Dark);
-            menu.Items.Add(themeMenu);
-            AddNotificationChoice("上限・急増・到達予測",NotificationMode.All);
-            AddNotificationChoice("90%・95%・100%のみ",NotificationMode.Thresholds);
-            AddNotificationChoice("通知しない（画面には表示）",NotificationMode.Off);
-            menu.Items.Add(notificationMenu);
-            AddWaitingChoice("3分後、その後10分ごと",WaitingNoticeMode.Standard);
-            AddWaitingChoice("1分後、その後5分ごと",WaitingNoticeMode.Frequent);
-            AddWaitingChoice("通知しない",WaitingNoticeMode.Off);
-            menu.Items.Add(waitingMenu);
             learningMenu.DropDownItems.Add("学習の状態",null,(s,e)=>MessageBox.Show(alerts.LearningStatus,"予測の学習",MessageBoxButtons.OK,MessageBoxIcon.Information));
             learningMenu.DropDownItems.Add("学習履歴を削除",null,(s,e)=> {
                 ClearLearningHistory(()=>MessageBox.Show("このアプリに保存した使用量の学習履歴を削除し、新しく学習します。各サービスのログやログイン情報は変更しません。","学習履歴を削除",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
@@ -133,25 +118,14 @@ namespace AIUsageManager
                 "登録済み: Win+W → ＋ → AI Usage Manager を追加します。\n右上の … から中／大サイズを選べます。\n\n未登録: ウィジェット用ZIPを展開し、install-widgets.ps1 をWindows PowerShellで実行します。\n削除: 同梱の uninstall-widgets.ps1 を実行します。\n\n必要: Windows 11 x64、Windows App Runtime 2.5.1 x64以降、開発者モード。\n詳しくはウィジェット用ZIPのREADME.mdを参照してください。",
                 "Windows ウィジェット",MessageBoxButtons.OK,MessageBoxIcon.Information));
             menu.Items.Add(widgetMenu);
-            if(startup!=null) {
-                startupMenu.Checked=StartAtSignIn.IsOn(startup,Application.ExecutablePath);
-                startupMenu.Click+=(s,e)=> {
-                    string warning=StartAtSignIn.Change(startup,Application.ExecutablePath,!startupMenu.Checked);
-                    if(warning!=null)warnStartup(warning);
-                    startupMenu.Checked=StartAtSignIn.IsOn(startup,Application.ExecutablePath);
-                };
-                menu.Items.Add(startupMenu);
-            }
+            settingsMenu.Click+=(s,e)=>OpenSettings();
+            menu.Items.Add(settingsMenu);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("終了",null,(s,e)=>ExitThread());
             ApplyTheme();
             // The shortcut key for the いまやってること window (now_doing_hotkey in settings.ini).
             if(UseHotkey(nowDoingHotkey)!=null)tray.ShowBalloonTip(8000,"いまやってること",HotkeyProblem,ToolTipIcon.Warning);
-            menu.Opening+=(s,e)=> {
-                ApplyTheme();
-                // The entry can also be changed outside the app (for example by another copy of it).
-                if(startup!=null)startupMenu.Checked=StartAtSignIn.IsOn(startup,Application.ExecutablePath);
-            };
+            menu.Opening+=(s,e)=>ApplyTheme();
             SystemEvents.UserPreferenceChanged+=OnUserPreferenceChanged;
             tray.MouseClick+=(s,e)=> {
                 if(e.Button!=MouseButtons.Left)return;
@@ -210,37 +184,48 @@ namespace AIUsageManager
             if(a==null||b==null)return a==b;
             return a.None==b.None&&a.Day==b.Day&&a.Time==b.Time&&a.Text==b.Text;
         }
-        void AddThemeChoice(string label,ThemeMode mode)
-        {
-            var item=new ToolStripMenuItem(label) { Tag=mode };
-            item.Click+=(s,e)=> {
-                themeMode=mode;ApplyTheme();
-                if(!settings.Save(mode))tray.ShowBalloonTip(4000,"テーマの保存","設定を保存できませんでした。今回の起動中のみ適用します。",ToolTipIcon.Warning);
-            };
-            themeMenu.DropDownItems.Add(item);
-        }
         void OpenWidgetLink(string target)
         {
             try { Process.Start(new ProcessStartInfo(target) { UseShellExecute=true }); }
             catch { tray.ShowBalloonTip(4000,"Windows ウィジェット","開けませんでした。Win+Wでウィジェットを開いてください。追加手順はGitHubのREADMEから確認できます。",ToolTipIcon.Info); }
         }
-        void AddNotificationChoice(string label,NotificationMode mode)
+        // Opens the settings window, or brings it to the front when it is open.
+        void OpenSettings()
         {
-            var item=new ToolStripMenuItem(label) { Tag=mode };
-            item.Click+=(s,e)=> {
-                notificationMode=mode;ApplyTheme();
-                if(!settings.SaveNotifications(mode))tray.ShowBalloonTip(4000,"通知の保存","設定を保存できませんでした。今回の起動中のみ適用します。",ToolTipIcon.Warning);
-            };
-            notificationMenu.DropDownItems.Add(item);
+            if(exiting)return;
+            if(settingsWindow!=null&&!settingsWindow.IsDisposed){settingsWindow.Activate();return;}
+            settingsWindow=new SettingsForm(this);
+            settingsWindow.FormClosed+=(s,e)=>settingsWindow=null;
+            settingsWindow.Show();settingsWindow.Activate();
         }
-        void AddWaitingChoice(string label,WaitingNoticeMode mode)
+        // What the settings window shows: the values the tray app uses now.
+        public SettingsValues Current()
         {
-            var item=new ToolStripMenuItem(label) { Tag=mode };
-            item.Click+=(s,e)=> {
-                waitingMode=mode;ApplyTheme();
-                if(!settings.SaveWaiting(mode))tray.ShowBalloonTip(4000,"通知の保存","設定を保存できませんでした。今回の起動中のみ適用します。",ToolTipIcon.Warning);
-            };
-            waitingMenu.DropDownItems.Add(item);
+            return new SettingsValues {Hotkey=HotkeyValue,Theme=themeMode,Notifications=notificationMode,Waiting=waitingMode,
+                StartAtSignIn=startup!=null&&StartAtSignIn.IsOn(startup,Application.ExecutablePath)};
+        }
+        public bool CanStartAtSignIn { get { return startup!=null; } }
+        public ThemePalette Palette { get { return ThemePalette.Resolve(themeMode); } }
+        // 適用 in the settings window: each changed setting takes effect at once and is saved. A key that cannot be used is not
+        // saved, and the key used before is put back.
+        public SettingsOutcome Apply(SettingsValues wanted)
+        {
+            var outcome=new SettingsOutcome();
+            bool saved=true;
+            if(wanted.Theme!=themeMode){themeMode=wanted.Theme;saved&=settings.Save(wanted.Theme);}
+            if(wanted.Notifications!=notificationMode){notificationMode=wanted.Notifications;saved&=settings.SaveNotifications(wanted.Notifications);}
+            if(wanted.Waiting!=waitingMode){waitingMode=wanted.Waiting;saved&=settings.SaveWaiting(wanted.Waiting);}
+            ApplyTheme();
+            if(startup!=null&&wanted.StartAtSignIn!=StartAtSignIn.IsOn(startup,Application.ExecutablePath))
+                outcome.StartupProblem=StartAtSignIn.Change(startup,Application.ExecutablePath,wanted.StartAtSignIn);
+            if(!SettingsValues.SameHotkey(wanted.Hotkey,HotkeyValue)||HotkeyProblem!=null) {
+                string previous=HotkeyValue;
+                string problem=UseHotkey(wanted.Hotkey);
+                if(problem!=null&&!string.IsNullOrWhiteSpace(wanted.Hotkey)){UseHotkey(previous);outcome.HotkeyProblem=problem;}
+                else saved&=settings.SaveHotkey(wanted.Hotkey);
+            }
+            if(!saved)outcome.SaveProblem=SettingsForm.SaveFailed;
+            return outcome;
         }
         // Reads the waiting list off the UI thread, shows it, shares it when it changes, and announces long waits.
         async Task ReadWaiting()
@@ -367,16 +352,11 @@ namespace AIUsageManager
             popup.ApplyTheme(palette);
             var renderer=new ThemeMenuRenderer(palette);
             menu.Renderer=renderer;menu.BackColor=palette.Surface;menu.ForeColor=palette.Ink;
-            themeMenu.DropDown.Renderer=renderer;themeMenu.DropDown.BackColor=palette.Surface;themeMenu.DropDown.ForeColor=palette.Ink;
             widgetMenu.DropDown.Renderer=renderer;widgetMenu.DropDown.BackColor=palette.Surface;widgetMenu.DropDown.ForeColor=palette.Ink;
             loginMenu.DropDown.Renderer=renderer;loginMenu.DropDown.BackColor=palette.Surface;loginMenu.DropDown.ForeColor=palette.Ink;
-            notificationMenu.DropDown.Renderer=renderer;notificationMenu.DropDown.BackColor=palette.Surface;notificationMenu.DropDown.ForeColor=palette.Ink;
             learningMenu.DropDown.Renderer=renderer;learningMenu.DropDown.BackColor=palette.Surface;learningMenu.DropDown.ForeColor=palette.Ink;
-            waitingMenu.DropDown.Renderer=renderer;waitingMenu.DropDown.BackColor=palette.Surface;waitingMenu.DropDown.ForeColor=palette.Ink;
-            foreach(ToolStripMenuItem item in waitingMenu.DropDownItems)item.Checked=(WaitingNoticeMode)item.Tag==waitingMode;
-            foreach(ToolStripMenuItem item in themeMenu.DropDownItems)item.Checked=(ThemeMode)item.Tag==themeMode;
-            foreach(ToolStripMenuItem item in notificationMenu.DropDownItems)item.Checked=(NotificationMode)item.Tag==notificationMode;
-            menu.Invalidate(true);themeMenu.DropDown.Invalidate(true);
+            if(settingsWindow!=null&&!settingsWindow.IsDisposed)settingsWindow.ApplyPalette(palette);
+            menu.Invalidate(true);
         }
         void OnUserPreferenceChanged(object sender,UserPreferenceChangedEventArgs e)
         {
@@ -537,6 +517,8 @@ namespace AIUsageManager
         {
             if(exiting)return;exiting=true;
             if(aiDoneDetail!=null){SystemEvents.SessionEnding-=OnSessionEnding;FlushAiDone();}
+            // Closing the window first: its key box gives the key back as it closes, and while exiting nothing is put back.
+            if(settingsWindow!=null&&!settingsWindow.IsDisposed)settingsWindow.Close();
             ReleaseHotkey();
             SystemEvents.UserPreferenceChanged-=OnUserPreferenceChanged;
             refreshTimer.Stop();displayTimer.Stop();waitingTimer.Stop();nowDoingTimer.Stop();cancellation.Cancel();showWait.Unregister(null);
