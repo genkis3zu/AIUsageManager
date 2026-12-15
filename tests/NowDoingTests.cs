@@ -292,6 +292,29 @@ internal static partial class Tests
             Assert(NowDoingHotkey.Step("DoubleCtrl", 1) == "DoubleLeftCtrl" && NowDoingHotkey.Step("DoubleCtrl", -1) == "DoubleRightAlt" && NowDoingHotkey.Step("DoubleRightAlt", 1) == "DoubleCtrl");
             Assert(NowDoingHotkey.Step("doublerightctrl", 1) == "DoubleShift");
         });
+        Check("A key the settings window does not record says why", () => {
+            string rule = "Ctrl・Alt・Shift のうち2つ以上と、英字・数字・F1〜F24・Space を一緒に押します。";
+            Assert(NowDoingHotkey.Refusal(Keys.Control | Keys.N, false) == "「Ctrl+N」は使えません。" + rule);
+            Assert(NowDoingHotkey.Refusal(Keys.N, false) == "「N」は使えません。" + rule && NowDoingHotkey.Refusal(Keys.Shift | Keys.D1, false) == "「Shift+1」は使えません。" + rule);
+            Assert(NowDoingHotkey.Refusal(Keys.Control | Keys.Alt | Keys.Left, false) == "そのキーは使えません。" + rule && NowDoingHotkey.Refusal(Keys.F10, false) == "「F10」は使えません。" + rule);
+            Assert(NowDoingHotkey.Refusal(Keys.Control | Keys.Alt | Keys.N, true) == "Win を含む組み合わせは使えません。" && NowDoingHotkey.Refusal(Keys.LWin, false) == "Win を含む組み合わせは使えません。");
+            Assert(NowDoingHotkey.Refusal(Keys.Back, false) == "キーをなしにするときは「クリア」を押します。" && NowDoingHotkey.Refusal(Keys.Delete, false) == "キーをなしにするときは「クリア」を押します。");
+            // A key it records, and Ctrl, Shift or Alt on its own (answered when let go), say nothing here.
+            Assert(NowDoingHotkey.Refusal(Keys.Control | Keys.Alt | Keys.N, false) == null);
+            Assert(NowDoingHotkey.Refusal(Keys.ControlKey | Keys.Control, false) == null && NowDoingHotkey.Refusal(Keys.Menu | Keys.Alt, false) == null && NowDoingHotkey.Refusal(Keys.ShiftKey, false) == null);
+            Assert(NowDoingHotkey.DoubleHint("DoubleLeftAlt") == "「左Alt × 2回」は、欄の右の ▲▼ で選びます。");
+        });
+        Check("Ctrl, Shift or Alt pressed on its own in the key box is told apart left from right", () => {
+            // lParam of the key-down: scan code in bits 16–23, bit 24 for right Ctrl and right Alt, bit 30 while it repeats.
+            Assert(NowDoingHotkey.Alone(null, Keys.Menu | Keys.Alt, 0x00380001) == "DoubleLeftAlt" && NowDoingHotkey.Alone(null, Keys.Menu | Keys.Alt, 0x01380001) == "DoubleRightAlt");
+            Assert(NowDoingHotkey.Alone(null, Keys.ControlKey | Keys.Control, 0x001D0001) == "DoubleLeftCtrl" && NowDoingHotkey.Alone(null, Keys.ControlKey, 0x011D0001) == "DoubleRightCtrl");
+            Assert(NowDoingHotkey.Alone(null, Keys.ShiftKey | Keys.Shift, 0x002A0001) == "DoubleLeftShift" && NowDoingHotkey.Alone(null, Keys.ShiftKey | Keys.Shift, 0x00360001) == "DoubleRightShift");
+            // Held down and repeating, it stays on its own; a second modifier makes it a combination; Alt pressed while Ctrl is held is not on its own.
+            Assert(NowDoingHotkey.Alone("DoubleLeftAlt", Keys.Menu | Keys.Alt, 0x40380001) == "DoubleLeftAlt");
+            Assert(NowDoingHotkey.Alone("DoubleLeftCtrl", Keys.Menu | Keys.Alt | Keys.Control, 0x00380001) == null);
+            Assert(NowDoingHotkey.Alone(null, Keys.Menu | Keys.Alt | Keys.Control, 0x00380001) == null);
+            Assert(NowDoingHotkey.Alone("DoubleLeftCtrl", Keys.N | Keys.Control, 0x00310001) == null && NowDoingHotkey.Alone(null, Keys.Menu | Keys.Alt, 0x40380001) == null);
+        });
         Check("Double-press settings for Ctrl, Shift and Alt are read, and Win double presses are not", () => {
             var cases = new System.Collections.Generic.Dictionary<string, DoubleTapKey> {
                 { "DoubleCtrl", DoubleTapKey.Ctrl }, { "DoubleLeftCtrl", DoubleTapKey.LeftCtrl }, { "DoubleRightCtrl", DoubleTapKey.RightCtrl },

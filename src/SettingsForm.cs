@@ -60,10 +60,22 @@ namespace AIUsageManager
     internal sealed class HotkeyBox : TextBox
     {
         public Func<Keys, bool, bool> Pressed;
+        // Ctrl, Shift or Alt pressed and let go on its own, with the double press it stands for (DoubleLeftAlt and so on).
+        public Action<string> PressedAlone;
+        string alone;
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            alone = NowDoingHotkey.Alone(alone, keyData, msg.LParam.ToInt64() & 0xFFFFFFFF);
             if (Pressed != null && Pressed(keyData, WinDown())) return true;
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            base.OnKeyUp(e);
+            if (alone == null || ModifierKeys != Keys.None) return;
+            string name = alone;
+            alone = null;
+            if (PressedAlone != null) PressedAlone(name);
         }
         static bool WinDown() { return (GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0; }
         [DllImport("user32.dll")] static extern short GetKeyState(int key);
@@ -72,7 +84,7 @@ namespace AIUsageManager
     // 設定: the input window's key, the theme, the two kinds of notice and starting at sign-in, in one window.
     internal sealed class SettingsForm : Form
     {
-        public const string KeyHint = "Ctrl・Alt・Shift のうち2つ以上と、英字・数字・F1〜F24・Space を一緒に押します。押しても入らないときは、ほかのアプリがその組み合わせを使っています。";
+        public const string KeyHint = NowDoingHotkey.RecordRule + "2回押しは、欄の右の ▲▼ で選びます。押しても入らないときは、ほかのアプリがその組み合わせを使っています。";
         public const string SaveFailed = "設定を保存できませんでした。今回の起動中のみ適用します。";
         static readonly ThemeMode[] Themes = { ThemeMode.System, ThemeMode.Light, ThemeMode.Dark };
         static readonly NotificationMode[] Notices = { NotificationMode.All, NotificationMode.Thresholds, NotificationMode.Off };
@@ -91,7 +103,8 @@ namespace AIUsageManager
         readonly List<Font> fonts = new List<Font>();
         ThemePalette palette;
         SettingsValues applied;
-        string hotkey, keyProblem;
+        // keyProblem: why the key in use does not work. refusal: why the last key pressed in the key box was not recorded.
+        string hotkey, keyProblem, refusal;
         bool paused, choosing;
         float scale;
 
@@ -106,6 +119,7 @@ namespace AIUsageManager
             keyLabel.TextAlign = themeLabel.TextAlign = noticeLabel.TextAlign = waitingLabel.TextAlign = ContentAlignment.MiddleLeft;
             keyBox.ReadOnly = true; keyBox.ImeMode = ImeMode.Disable; keyBox.ShortcutsEnabled = false; keyBox.TabStop = true;
             keyBox.AccessibleName = keyLabel.Text; keyBox.Pressed = RecordKey;
+            keyBox.PressedAlone = name => Refuse(NowDoingHotkey.DoubleHint(name));
             keyBox.GotFocus += (s, e) => Pause();
             keyBox.LostFocus += (s, e) => Resume();
             themeChoice.Items.AddRange(new object[] { "Windowsに合わせる", "ライト", "ダーク" });
@@ -177,6 +191,7 @@ namespace AIUsageManager
             {
                 hotkey = string.IsNullOrWhiteSpace(values.Hotkey) ? null : values.Hotkey.Trim();
                 keyBox.Text = NowDoingHotkey.Display(hotkey);
+                refusal = null;
                 themeChoice.SelectedIndex = Array.IndexOf(Themes, values.Theme);
                 noticeChoice.SelectedIndex = Array.IndexOf(Notices, values.Notifications);
                 waitingChoice.SelectedIndex = Array.IndexOf(Waits, values.Waiting);
@@ -214,8 +229,20 @@ namespace AIUsageManager
             if (keyData == Keys.Enter || keyData == Keys.Escape || keyData == (Keys.Alt | Keys.F4)) return false;
             string recorded = NowDoingHotkey.Recorded(keyData, winDown);
             if (recorded != null) SetHotkey(recorded);
+            else
+            {
+                // A key it does not record says why; Ctrl, Shift or Alt on its own says it when let go (HotkeyBox.PressedAlone).
+                string why = NowDoingHotkey.Refusal(keyData, winDown);
+                if (why != null) Refuse(why);
+            }
             // Anything else does nothing here, so Alt+letter never presses a button (適用(A)).
             return true;
+        }
+
+        void Refuse(string why)
+        {
+            refusal = why;
+            ShowNote();
         }
 
         void SetHotkey(string value)
@@ -224,6 +251,7 @@ namespace AIUsageManager
             keyBox.Text = NowDoingHotkey.Display(value);
             // A reason shown for the earlier key is about that key, not this one.
             keyProblem = null;
+            refusal = null;
             ShowNote();
             Changed();
         }
@@ -236,8 +264,8 @@ namespace AIUsageManager
 
         void ShowNote()
         {
-            keyNote.Text = keyProblem ?? KeyHint;
-            if (palette != null) keyNote.ForeColor = keyProblem != null ? palette.Red : palette.Muted;
+            keyNote.Text = refusal ?? keyProblem ?? KeyHint;
+            if (palette != null) keyNote.ForeColor = refusal != null ? palette.Warning : keyProblem != null ? palette.Red : palette.Muted;
         }
 
         void Pause() { if (paused) return; paused = true; host.PauseHotkey(); }
@@ -291,7 +319,8 @@ namespace AIUsageManager
             up.SetBounds(Px(right - 122), Px(15), Px(28), Px(28));
             down.SetBounds(Px(right - 92), Px(15), Px(28), Px(28));
             clear.SetBounds(Px(right - 60), Px(15), Px(60), Px(28));
-            keyNote.SetBounds(Px(Pad), Px(50), Px(right - Pad), Px(50));
+            // Three lines of the small font, with room to spare: the hint takes three lines.
+            keyNote.SetBounds(Px(Pad), Px(48), Px(right - Pad), Px(56));
             int row = 0;
             foreach (var pair in new[] { new KeyValuePair<Label, ComboBox>(themeLabel, themeChoice), new KeyValuePair<Label, ComboBox>(noticeLabel, noticeChoice), new KeyValuePair<Label, ComboBox>(waitingLabel, waitingChoice) })
             {

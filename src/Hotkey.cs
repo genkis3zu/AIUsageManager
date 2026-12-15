@@ -104,14 +104,57 @@ namespace AIUsageManager
         public static string Recorded(Keys keyData, bool winDown)
         {
             if (winDown) return null;
-            int modifiers = 0, count = 0;
-            if ((keyData & Keys.Control) != 0) { modifiers |= Control; count++; }
-            if ((keyData & Keys.Alt) != 0) { modifiers |= Alt; count++; }
-            if ((keyData & Keys.Shift) != 0) { modifiers |= Shift; count++; }
+            int modifiers = Held(keyData), count = 0;
+            foreach (int flag in new[] { Control, Alt, Shift }) if ((modifiers & flag) != 0) count++;
             Keys key = keyData & Keys.KeyCode;
             if (count < 2 || KeyName(key) == null) return null;
             return Canonical(new NowDoingHotkey { Modifiers = modifiers, Key = key });
         }
+
+        // Ctrl, Alt and Shift held with a key pressed in the key box.
+        static int Held(Keys keyData)
+        {
+            int modifiers = 0;
+            if ((keyData & Keys.Control) != 0) modifiers |= Control;
+            if ((keyData & Keys.Alt) != 0) modifiers |= Alt;
+            if ((keyData & Keys.Shift) != 0) modifiers |= Shift;
+            return modifiers;
+        }
+
+        // What the key box records, said under it; each reason a key is not recorded ends with it too.
+        public const string RecordRule = "Ctrl・Alt・Shift のうち2つ以上と、英字・数字・F1〜F24・Space を一緒に押します。";
+
+        // Why the key box does not record this key, said under the box in place of the hint. Null for a key it records, and
+        // for Ctrl, Shift or Alt on its own: that may be the start of a combination, and is answered when it is let go
+        // (see Alone and DoubleHint).
+        public static string Refusal(Keys keyData, bool winDown)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            if (key == Keys.ControlKey || key == Keys.ShiftKey || key == Keys.Menu || Recorded(keyData, winDown) != null) return null;
+            if (winDown || key == Keys.LWin || key == Keys.RWin) return "Win を含む組み合わせは使えません。";
+            if (key == Keys.Back || key == Keys.Delete) return "キーをなしにするときは「クリア」を押します。";
+            if (KeyName(key) == null) return "そのキーは使えません。" + RecordRule;
+            return "「" + Canonical(new NowDoingHotkey { Modifiers = Held(keyData), Key = key }) + "」は使えません。" + RecordRule;
+        }
+
+        // The double press a Ctrl, Shift or Alt pressed in the key box stands for, kept from its key-down until it is let go.
+        // before is the value so far; lParam is the key-down message's: the scan code in bits 16–23 (right Shift is 0x36),
+        // bit 24 for right Ctrl and right Alt, bit 30 when the key is held down and repeats. Null once it is not on its own:
+        // another key is pressed with it, or it was pressed while another was held.
+        public static string Alone(string before, Keys keyData, long lParam)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            string name = key == Keys.ControlKey ? "Ctrl" : key == Keys.ShiftKey ? "Shift" : key == Keys.Menu ? "Alt" : null;
+            if (name == null) return null;
+            if ((lParam & 0x40000000) != 0) return before;
+            Keys own = key == Keys.ControlKey ? Keys.Control : key == Keys.ShiftKey ? Keys.Shift : Keys.Alt;
+            if (before != null || (keyData & Keys.Modifiers & ~own) != Keys.None) return null;
+            bool right = key == Keys.ShiftKey ? ((lParam >> 16) & 0xFF) == 0x36 : (lParam & 0x1000000) != 0;
+            return "Double" + (right ? "Right" : "Left") + name;
+        }
+
+        // What the key box says when Ctrl, Shift or Alt was pressed on its own and let go: 「左Alt × 2回」は… .
+        public static string DoubleHint(string name) { return "「" + Display(name) + "」は、欄の右の ▲▼ で選びます。"; }
 
         // ▲ (-1) and ▼ (+1) in the settings window: the next double press, going round. From a value that is not a double
         // press (none, a shortcut key, a value written wrongly) both start at the first one.

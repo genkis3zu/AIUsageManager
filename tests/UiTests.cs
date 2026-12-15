@@ -81,6 +81,7 @@ internal static class UiTests
             PostKey(form.KeyBox,0x08,0x0E,false);
             Assert(form.KeyNote.Text=="キーをなしにするときは「クリア」を押します。","Backspace points to クリア");
             Assert(SettingsForm.KeyHint.Contains("2回押しは、欄の右の ▲▼ で選びます。"),"The hint says double presses are chosen with ▲▼");
+            Assert(TextRenderer.MeasureText(SettingsForm.KeyHint,form.KeyNote.Font,new Size(form.KeyNote.Width,10000),TextFormatFlags.WordBreak).Height<=form.KeyNote.Height,"The hint fits under the key box");
             Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回"&&form.KeyNote.Text.StartsWith("「Ctrl+V」は使えません。"),"Ctrl+V is not recorded, and the box says why");
             Assert(form.RecordKey(Keys.Alt|Keys.A,false)&&host.Calls.Count(c=>c=="Apply")==0,"Alt+A in the key box does not press 適用");
             Assert(!form.RecordKey(Keys.Tab,false)&&!form.RecordKey(Keys.Escape,false)&&!form.RecordKey(Keys.Enter,false)&&!form.RecordKey(Keys.Alt|Keys.F4,false),"Tab, Esc, Enter and Alt+F4 keep their usual meaning");
