@@ -43,6 +43,60 @@ internal static class UiTests
         public bool IsDisabled() { return false; }
         public bool ClearDisabled() { return !Fail; }
     }
+    // Stands in for the tray app behind the settings window: it keeps the values, answers Apply with NextOutcome and notes each call.
+    sealed class FakeSettingsHost : ISettingsHost
+    {
+        public SettingsValues Values; public string Problem; public bool CanStart; public ThemePalette Colours;
+        public SettingsOutcome NextOutcome=new SettingsOutcome(); public List<string> Calls=new List<string>();
+        public SettingsValues Current() { return Values.Copy(); }
+        public string HotkeyProblem { get { return Problem; } }
+        public bool CanStartAtSignIn { get { return CanStart; } }
+        public ThemePalette Palette { get { return Colours; } }
+        public SettingsOutcome Apply(SettingsValues wanted) { Calls.Add("Apply");if(NextOutcome.HotkeyProblem==null)Values=wanted.Copy();return NextOutcome; }
+        public void PauseHotkey() { Calls.Add("Pause"); }
+        public void ResumeHotkey() { Calls.Add("Resume"); }
+    }
+    static void CheckSettingsForm()
+    {
+        var host=new FakeSettingsHost{Values=new SettingsValues{Hotkey="DoubleRightCtrl",Theme=ThemeMode.Dark,Notifications=NotificationMode.All,Waiting=WaitingNoticeMode.Standard},CanStart=true,Colours=ThemePalette.Dark};
+        using(var form=new SettingsForm(host))
+        {
+            form.Show();Application.DoEvents();
+            Assert(form.Text=="設定"&&form.KeyBox.Text=="右Ctrl × 2回"&&form.ThemeChoice.Text=="ダーク"&&form.NoticeChoice.Text=="上限・急増・到達予測"&&form.WaitingChoice.Text=="3分後、その後10分ごと"&&form.StartChoice.Visible&&!form.StartChoice.Checked,"The settings window shows the values in use");
+            Assert(!form.ApplyButton.Enabled&&form.KeyNote.Text==SettingsForm.KeyHint&&form.BackColor==ThemePalette.Dark.Surface,"Nothing to apply at first, the hint is shown and the colours follow the theme");
+            Assert(form.Controls.Cast<Control>().Where(c=>c.Visible).All(c=>form.ClientRectangle.Contains(c.Bounds)),"Every control fits inside the settings window");
+            Assert(form.KeyBox.ImeMode==ImeMode.Disable&&form.KeyBox.ReadOnly,"The key box never starts Japanese input");
+            form.KeyBox.Focus();Application.DoEvents();
+            Assert(form.Recording&&host.Calls.Last()=="Pause","Choosing the key box stops the input window's key");
+            Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回","Ctrl+V is not recorded");
+            Assert(form.RecordKey(Keys.Alt|Keys.A,false)&&host.Calls.Count(c=>c=="Apply")==0,"Alt+A in the key box does not press 適用");
+            Assert(!form.RecordKey(Keys.Tab,false)&&!form.RecordKey(Keys.Escape,false)&&!form.RecordKey(Keys.Enter,false)&&!form.RecordKey(Keys.Alt|Keys.F4,false),"Tab, Esc, Enter and Alt+F4 keep their usual meaning");
+            Assert(form.RecordKey(Keys.Control|Keys.Alt|Keys.N,false)&&form.KeyBox.Text=="Ctrl+Alt+N"&&form.Shown.Hotkey=="Ctrl+Alt+N"&&form.ApplyButton.Enabled,"Pressing a combination records it");
+            form.ApplyButton.PerformClick();Application.DoEvents();
+            Assert(host.Values.Hotkey=="Ctrl+Alt+N"&&!form.ApplyButton.Enabled&&host.Calls.SkipWhile(c=>c!="Apply").Skip(1).LastOrDefault()=="Pause"&&form.Recording,"Applying while the key box is chosen keeps the key stopped afterwards");
+            form.ThemeChoice.Focus();Application.DoEvents();
+            Assert(!form.Recording&&host.Calls.Last()=="Resume","Leaving the key box gives the key back");
+            form.DownButton.PerformClick();Assert(form.Shown.Hotkey=="DoubleCtrl"&&form.KeyBox.Text=="Ctrl × 2回","▼ chooses the first double press");
+            form.UpButton.PerformClick();Assert(form.Shown.Hotkey=="DoubleRightAlt","▲ goes back round");
+            form.ClearButton.PerformClick();Assert(form.Shown.Hotkey==null&&form.KeyBox.Text=="なし","クリア chooses no key");
+            host.NextOutcome=new SettingsOutcome{HotkeyProblem="ショートカット「Ctrl+Alt+M」は、ほかのアプリが使っているため使えません"};
+            form.RecordKey(Keys.Control|Keys.Alt|Keys.M,false);form.ApplyButton.PerformClick();
+            Assert(form.KeyNote.Text==host.NextOutcome.HotkeyProblem&&form.KeyNote.ForeColor==ThemePalette.Dark.Red&&form.KeyBox.Text=="Ctrl+Alt+N","A key that cannot be used is not kept and the reason is shown");
+            host.NextOutcome=new SettingsOutcome{SaveProblem=SettingsForm.SaveFailed};
+            form.ThemeChoice.SelectedIndex=1;host.Colours=ThemePalette.Light;form.OkButton.PerformClick();Application.DoEvents();
+            Assert(form.Visible&&form.Status.Text==SettingsForm.SaveFailed&&form.BackColor==ThemePalette.Light.Surface,"OK keeps the window open when something went wrong, and the colours change at once");
+            host.NextOutcome=new SettingsOutcome();form.WaitingChoice.SelectedIndex=2;form.OkButton.PerformClick();Application.DoEvents();
+            Assert(!form.Visible&&host.Values.Waiting==WaitingNoticeMode.Off,"OK applies and closes");
+        }
+        var broken=new FakeSettingsHost{Values=new SettingsValues{Hotkey="Shift+N"},Problem="settings.ini の now_doing_hotkey「Shift+N」の書き方が違います（例: Ctrl+Alt+N、DoubleCtrl）",CanStart=false,Colours=ThemePalette.Light};
+        using(var form=new SettingsForm(broken))
+        {
+            form.Show();Application.DoEvents();
+            Assert(form.KeyBox.Text=="Shift+N"&&form.KeyNote.Text==broken.Problem&&form.ApplyButton.Enabled&&!form.StartChoice.Visible,"A key that is not working shows why, and can be applied again as it is");
+            form.ThemeChoice.SelectedIndex=2;form.CancelChoice.PerformClick();Application.DoEvents();
+            Assert(!form.Visible&&broken.Calls.Count(c=>c=="Apply")==0,"キャンセル closes without applying");
+        }
+    }
     sealed class FakeLogin : ILoginLauncher
     {
         public int Calls;
@@ -708,6 +762,7 @@ internal static class UiTests
             CheckNowDoingTodo();
             CheckReminderWindow();
             CheckHotkeyAndDrag();
+            CheckSettingsForm();
             using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset))
             using(var refreshSignal=new EventWaitHandle(false,EventResetMode.AutoReset))
             using(var snapshots=new SnapshotServer("AIUsageManager.UiTests."+Guid.NewGuid().ToString("N")))
