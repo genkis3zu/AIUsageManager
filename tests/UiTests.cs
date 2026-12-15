@@ -70,10 +70,21 @@ internal static class UiTests
             bool keyWorksAtOpen=!form.Recording&&!form.KeyBox.Focused&&!host.Calls.Contains("Pause");
             form.KeyBox.Focus();Application.DoEvents();
             Assert(form.Recording&&host.Calls.Last()=="Pause","Choosing the key box stops the input window's key");
-            Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回","Ctrl+V is not recorded");
+            // Keys reach the key box as Windows sends them, through the message queue: a key the box cannot record
+            // says why, instead of doing nothing.
+            PostKey(form.KeyBox,0x4E,0x31,false);
+            Assert(form.KeyNote.Text=="「N」は使えません。Ctrl・Alt・Shift のうち2つ以上と、英字・数字・F1〜F24・Space を一緒に押します。"&&form.KeyNote.ForeColor==ThemePalette.Dark.Warning&&form.KeyBox.Text=="右Ctrl × 2回","A key the key box cannot record says why");
+            PostKey(form.KeyBox,0x11,0x1D,true);
+            Assert(form.KeyNote.Text=="「右Ctrl × 2回」は、欄の右の ▲▼ で選びます。","Right Ctrl pressed on its own points to ▲▼");
+            PostKeyMessage(form.KeyBox,0x100,0x11,0x1D,false);PostKey(form.KeyBox,0x4E,0x31,false);PostKeyMessage(form.KeyBox,0x101,0x11,0x1D,false);Application.DoEvents();
+            Assert(form.KeyNote.Text.StartsWith("「N」は使えません。"),"Ctrl let go after another key does not point to ▲▼");
+            PostKey(form.KeyBox,0x08,0x0E,false);
+            Assert(form.KeyNote.Text=="キーをなしにするときは「クリア」を押します。","Backspace points to クリア");
+            Assert(SettingsForm.KeyHint.Contains("2回押しは、欄の右の ▲▼ で選びます。"),"The hint says double presses are chosen with ▲▼");
+            Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回"&&form.KeyNote.Text.StartsWith("「Ctrl+V」は使えません。"),"Ctrl+V is not recorded, and the box says why");
             Assert(form.RecordKey(Keys.Alt|Keys.A,false)&&host.Calls.Count(c=>c=="Apply")==0,"Alt+A in the key box does not press 適用");
             Assert(!form.RecordKey(Keys.Tab,false)&&!form.RecordKey(Keys.Escape,false)&&!form.RecordKey(Keys.Enter,false)&&!form.RecordKey(Keys.Alt|Keys.F4,false),"Tab, Esc, Enter and Alt+F4 keep their usual meaning");
-            Assert(form.RecordKey(Keys.Control|Keys.Alt|Keys.N,false)&&form.KeyBox.Text=="Ctrl+Alt+N"&&form.Chosen.Hotkey=="Ctrl+Alt+N"&&form.ApplyButton.Enabled,"Pressing a combination records it");
+            Assert(form.RecordKey(Keys.Control|Keys.Alt|Keys.N,false)&&form.KeyBox.Text=="Ctrl+Alt+N"&&form.Chosen.Hotkey=="Ctrl+Alt+N"&&form.ApplyButton.Enabled&&form.KeyNote.Text==SettingsForm.KeyHint,"Pressing a combination records it and puts the hint back");
             form.ApplyButton.PerformClick();Application.DoEvents();
             Assert(host.Values.Hotkey=="Ctrl+Alt+N"&&!form.ApplyButton.Enabled&&host.Calls.SkipWhile(c=>c!="Apply").Skip(1).LastOrDefault()=="Pause"&&form.Recording,"Applying while the key box is chosen keeps the key stopped afterwards");
             form.ThemeChoice.Focus();Application.DoEvents();
@@ -163,6 +174,17 @@ internal static class UiTests
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+    // A key message as Windows puts it in the queue: lParam holds the repeat count 1, the scan code, the extended-key flag
+    // (right Ctrl and right Alt) and, for a key-up (0x101), the "was down" and "going up" flags.
+    static void PostKeyMessage(Control target,int message,int key,int scan,bool extended)
+    {
+        long lParam=1|((long)scan<<16)|(extended?1L<<24:0)|(message==0x101?3L<<30:0);
+        PostMessage(target.Handle,message,(IntPtr)key,new IntPtr(unchecked((int)lParam)));
+    }
+    // A key pressed and let go (0x100 key-down, 0x101 key-up), then handled.
+    static void PostKey(Control target,int key,int scan,bool extended)
+    { PostKeyMessage(target,0x100,key,scan,extended);PostKeyMessage(target,0x101,key,scan,extended);Application.DoEvents(); }
     static void CheckHotkeyAndDrag()
     {
         var key=NowDoingHotkey.Parse("Ctrl+Alt+Shift+F24");int presses=0;
