@@ -66,7 +66,8 @@ internal static class UiTests
             Assert(!form.ApplyButton.Enabled&&form.KeyNote.Text==SettingsForm.KeyHint&&form.BackColor==ThemePalette.Dark.Surface,"Nothing to apply at first, the hint is shown and the colours follow the theme");
             Assert(form.Controls.Cast<Control>().Where(c=>c.Visible).All(c=>form.ClientRectangle.Contains(c.Bounds)),"Every control fits inside the settings window");
             Assert(form.KeyBox.ImeMode==ImeMode.Disable&&form.KeyBox.ReadOnly,"The key box never starts Japanese input");
-            Assert(!form.Recording&&!form.KeyBox.Focused&&!host.Calls.Contains("Pause"),"Opening the settings window does not stop the input window's key");
+            // Checked below, after the 適用 check, so that one build shows whether that one fails.
+            bool keyWorksAtOpen=!form.Recording&&!form.KeyBox.Focused&&!host.Calls.Contains("Pause");
             form.KeyBox.Focus();Application.DoEvents();
             Assert(form.Recording&&host.Calls.Last()=="Pause","Choosing the key box stops the input window's key");
             Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回","Ctrl+V is not recorded");
@@ -80,6 +81,7 @@ internal static class UiTests
             // A mouse click gives 適用 the focus; 適用 is then turned off, and the focus must not move into the key box.
             form.ThemeChoice.SelectedIndex=0;form.ApplyButton.Focus();form.ApplyButton.PerformClick();Application.DoEvents();
             Assert(!form.Recording&&!form.KeyBox.Focused&&host.Calls.Last()=="Apply","Pressing 適用 with the mouse leaves the input window's key working");
+            Assert(keyWorksAtOpen,"Opening the settings window does not stop the input window's key");
             form.DownButton.PerformClick();Assert(form.Chosen.Hotkey=="DoubleCtrl"&&form.KeyBox.Text=="Ctrl × 2回","▼ chooses the first double press");
             form.UpButton.PerformClick();Assert(form.Chosen.Hotkey=="DoubleRightAlt","▲ goes back round");
             form.ClearButton.PerformClick();Assert(form.Chosen.Hotkey==null&&form.KeyBox.Text=="なし","クリア chooses no key");
