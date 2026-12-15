@@ -375,6 +375,33 @@ internal static partial class Tests
             File.WriteAllBytes(ini, sjis);
             Assert(!new ThemeSettings(ini).Save(ThemeMode.Dark) && Convert.ToBase64String(File.ReadAllBytes(ini)) == Convert.ToBase64String(sjis));
         });
+        Check("Saving the key changes only the now_doing_hotkey line, where it is", () => {
+            string ini = Path.Combine(dir, "hotkey.ini");
+            string before = "theme=light\r\n\r\nnow_doing_note=C:\\N\\日誌.md\r\nnow_doing_hotkey=DoubleRightAlt\r\nnow_doing_button1=text:⏱️ \r\n";
+            File.WriteAllText(ini, before, new UTF8Encoding(false));
+            var settings = new ThemeSettings(ini);
+            Assert(settings.SaveHotkey("DoubleRightCtrl") && File.ReadAllText(ini) == before.Replace("DoubleRightAlt", "DoubleRightCtrl"));
+            Assert(NowDoingSettings.Load(ini).Hotkey == "DoubleRightCtrl");
+            Assert(settings.SaveHotkey(null) && File.ReadAllText(ini) == before.Replace("now_doing_hotkey=DoubleRightAlt\r\n", ""));
+            Assert(settings.SaveHotkey("Ctrl+Alt+N") && File.ReadAllText(ini) == before.Replace("now_doing_hotkey=DoubleRightAlt\r\n", "") + "now_doing_hotkey=Ctrl+Alt+N\r\n");
+            File.WriteAllText(ini, "theme=dark", new UTF8Encoding(false));
+            Assert(settings.SaveHotkey("DoubleShift") && File.ReadAllText(ini) == "theme=dark\r\nnow_doing_hotkey=DoubleShift\r\n");
+            File.WriteAllText(ini, "a=1\nnow_doing_hotkey=DoubleCtrl\n", new UTF8Encoding(false));
+            Assert(settings.SaveHotkey("DoubleAlt") && File.ReadAllText(ini) == "a=1\nnow_doing_hotkey=DoubleAlt\n");
+            File.Delete(ini);
+            Assert(settings.SaveHotkey("DoubleCtrl") && File.ReadAllText(ini) == "now_doing_hotkey=DoubleCtrl\r\n");
+        });
+        Check("Two now_doing_hotkey lines become one at the first one's place", () => {
+            string ini = Path.Combine(dir, "hotkey-twice.ini");
+            File.WriteAllText(ini, "now_doing_hotkey=DoubleCtrl\r\nnow_doing_note=C:\\N\\a.md\r\nnow_doing_hotkey=Ctrl+Alt+N\r\n", new UTF8Encoding(false));
+            Assert(new ThemeSettings(ini).SaveHotkey("DoubleShift") && File.ReadAllText(ini) == "now_doing_hotkey=DoubleShift\r\nnow_doing_note=C:\\N\\a.md\r\n");
+        });
+        Check("A settings.ini that is not UTF-8 never gets the key", () => {
+            string ini = Path.Combine(dir, "sjis-hotkey.ini");
+            byte[] sjis = { 0x6E, 0x6F, 0x77, 0x5F, 0x64, 0x6F, 0x69, 0x6E, 0x67, 0x5F, 0x6E, 0x6F, 0x74, 0x65, 0x3D, 0x43, 0x3A, 0x5C, 0x93, 0xFA, 0x8E, 0x8F, 0x0D, 0x0A };
+            File.WriteAllBytes(ini, sjis);
+            Assert(!new ThemeSettings(ini).SaveHotkey("Ctrl+Alt+N") && Convert.ToBase64String(File.ReadAllBytes(ini)) == Convert.ToBase64String(sjis));
+        });
         Check("A time in full-width digits is an ordinary line: a record still goes in, and it is not one of today's records", () => {
             // [１４:０５] as typed with the Japanese IME. Only half-width HH:MM starts a record.
             string wide = Lines("## 📝 日中ログ", "", "[09:00]", "📝 朝", "", "[１４:０５]", "📝 全角の時刻", "", "[15:00]", "📝 午後", "", "## 次");
