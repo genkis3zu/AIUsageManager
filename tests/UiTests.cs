@@ -913,7 +913,8 @@ internal static class UiTests
                 Assert(snapshot.Contains("\"percent\":95")&&snapshot.Contains("残り5%")&&source.Calls==5,"Tray publishes the same usage and alert without a second provider fetch");
                 timer.Stop();refresh.PerformClick();Assert(Pump(()=>source.Calls==6),"Repeated warning refresh is requested");
                 high.RecordedAt=DateTimeOffset.Now;source.Complete(warningValues);Assert(Pump(()=>refresh.Enabled)&&notices.Count==1,"Manual refresh does not repeat the same warning notification");
-                ApplySettings(context,v=>v.Notifications=NotificationMode.Off);
+                // The settings window takes the focus, so the usage window hides as it does when anything else is chosen; it is opened again for 更新.
+                ApplySettings(context,v=>v.Notifications=NotificationMode.Off);popup.OpenAt(new Point(300,500));
                 Assert(settings.LoadNotifications()==NotificationMode.Off,"Notification menu persists muted mode");
                 timer.Stop();refresh.PerformClick();Assert(Pump(()=>source.Calls==7),"Muted update is requested");
                 high.RecordedAt=DateTimeOffset.Now;high.Windows[0].Percent=100;source.Complete(warningValues);
