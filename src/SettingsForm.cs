@@ -133,6 +133,9 @@ namespace AIUsageManager
             Controls.AddRange(new Control[] { keyLabel, keyBox, up, down, clear, keyNote, themeLabel, themeChoice, noticeLabel, noticeChoice,
                 waitingLabel, waitingChoice, startChoice, status, ok, cancel, apply });
             FormClosed += (s, e) => Resume();
+            // The window opens on OK, not on the key box: choosing the key box stops the input window's key, and that is
+            // for when the person goes there to record a key.
+            ActiveControl = ok;
             applied = host.Current();
             keyProblem = host.HotkeyProblem;
             Choose(applied);
@@ -242,6 +245,9 @@ namespace AIUsageManager
 
         SettingsOutcome ApplyChanges()
         {
+            // 適用 is turned off below. A focused control that is turned off hands the focus to the next one, which for the
+            // last control is the key box, and that would stop the key just applied; OK takes the focus instead.
+            if (apply.Focused) ok.Select();
             // The key is put back first, so that the tray app tries the new key with nothing of its own in the way.
             Resume();
             SettingsOutcome outcome = host.Apply(Chosen);
