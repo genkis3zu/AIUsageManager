@@ -113,6 +113,16 @@ internal static class UiTests
             var tray=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,nowDoingHotkey:"DoubleRightShift");
             var tap=Field<DoubleTapHook>(tray,"nowDoingTap");
             Assert(tap!=null&&tap.Installed&&Field<HotkeyWindow>(tray,"nowDoingKey")==null,"now_doing_hotkey=DoubleRightShift installs the keyboard hook instead of registering a shortcut key");
+            Assert(tray.HotkeyValue=="DoubleRightShift"&&tray.HotkeyProblem==null,"The tray app knows which key it uses");
+            Assert(tray.UseHotkey("Ctrl+Alt+Shift+F24")==null&&Field<DoubleTapHook>(tray,"nowDoingTap")==null&&!tap.Installed&&Field<HotkeyWindow>(tray,"nowDoingKey").Registered,"The tray app swaps the key without a restart");
+            using(var held=new HotkeyWindow(NowDoingHotkey.Parse("Ctrl+Alt+Shift+F23"),()=>{}))
+                Assert(tray.UseHotkey("Ctrl+Alt+Shift+F23")=="ショートカット「Ctrl+Alt+Shift+F23」は、ほかのアプリが使っているため使えません"&&tray.HotkeyProblem!=null,"A key another app holds is reported");
+            tray.UseHotkey("Ctrl+Alt+Shift+F24");tray.PauseHotkey();tray.PauseHotkey();
+            using(var free=new HotkeyWindow(NowDoingHotkey.Parse("Ctrl+Alt+Shift+F24"),()=>{}))Assert(free.Registered&&Field<HotkeyWindow>(tray,"nowDoingKey")==null,"Pausing gives the key back to Windows");
+            tray.ResumeHotkey();tray.ResumeHotkey();
+            Assert(Field<HotkeyWindow>(tray,"nowDoingKey").Registered&&tray.HotkeyProblem==null,"Resuming takes the key again, once");
+            Assert(tray.UseHotkey(null)==null&&tray.HotkeyValue==null&&Field<HotkeyWindow>(tray,"nowDoingKey")==null&&Field<DoubleTapHook>(tray,"nowDoingTap")==null,"Choosing no key removes it");
+            tray.UseHotkey("DoubleRightShift");tap=Field<DoubleTapHook>(tray,"nowDoingTap");
             tray.ExitThread();
             Assert(!tap.Installed,"The tray app removes the keyboard hook when it exits");
         }
