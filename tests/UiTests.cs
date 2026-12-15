@@ -105,6 +105,22 @@ internal static class UiTests
         public Task<string> LoginAsync(string service) { Calls++;Service=service;return Pending.Task; }
     }
     static T Field<T>(object o,string name) { return (T)o.GetType().GetField(name,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(o); }
+    // Opens the settings window from the tray menu, as a person would.
+    static SettingsForm OpenSettings(TrayContext context)
+    {
+        Field<ContextMenuStrip>(context,"menu").Items.Cast<ToolStripItem>().First(i=>i.Text=="設定…").PerformClick();Application.DoEvents();
+        return Field<SettingsForm>(context,"settingsWindow");
+    }
+    sealed class SettingsResultForTest { public string Status; public bool StartChecked; }
+    // Changes settings in the settings window, presses 適用 and closes the window: left open, it would change which window
+    // comes to the front in the checks that follow.
+    static SettingsResultForTest ApplySettings(TrayContext context,Action<SettingsValues> change)
+    {
+        var form=OpenSettings(context);var values=form.Chosen;change(values);form.Choose(values);form.ApplyButton.PerformClick();Application.DoEvents();
+        var result=new SettingsResultForTest{Status=form.Status.Text,StartChecked=form.StartChoice.Checked};
+        form.Close();Application.DoEvents();
+        return result;
+    }
     static int passed;
     static void Assert(bool value,string name) { if(!value)throw new Exception(name);passed++;Console.WriteLine("PASS "+name); }
     static bool Pump(Func<bool> done)
@@ -179,6 +195,38 @@ internal static class UiTests
             tray.UseHotkey("DoubleRightShift");tap=Field<DoubleTapHook>(tray,"nowDoingTap");
             tray.ExitThread();
             Assert(!tap.Installed,"The tray app removes the keyboard hook when it exits");
+        }
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
+        {
+            // The settings window drives the tray app: the key, the colours, and exiting while it is open.
+            string ini=Path.Combine(hookFixture,"settings-window.ini");
+            var tray=new TrayContext(false,show,new FakeSource(),new ThemeSettings(ini),new FakeLogin(),null,text=>{},null,null,nowDoingHotkey:"DoubleRightShift");
+            var items=Field<ContextMenuStrip>(tray,"menu").Items.Cast<ToolStripItem>().Select(i=>i.Text).ToArray();
+            Assert(items.Contains("設定…")&&!items.Contains("テーマ")&&!items.Contains("通知")&&!items.Contains("対応待ちの通知")&&!items.Contains("Windowsのサインイン時に起動"),"The tray menu has 設定… instead of the four setting items");
+            var window=OpenSettings(tray);Assert(OpenSettings(tray)==window&&Application.OpenForms.OfType<SettingsForm>().Count()==1,"Choosing 設定… twice shows one window");
+            window.KeyBox.Focus();Application.DoEvents();Assert(Field<DoubleTapHook>(tray,"nowDoingTap")==null,"While the key box is chosen the double press does not open the input window");
+            window.RecordKey(Keys.Control|Keys.Alt|Keys.Shift|Keys.F24,false);window.ApplyButton.PerformClick();window.ThemeChoice.Focus();Application.DoEvents();
+            Assert(Field<HotkeyWindow>(tray,"nowDoingKey").Registered&&File.ReadAllText(ini).Contains("now_doing_hotkey=Ctrl+Alt+Shift+F24"),"A recorded key works at once and is saved");
+            using(new HotkeyWindow(NowDoingHotkey.Parse("Ctrl+Alt+Shift+F22"),()=>{})) {
+                window.RecordKey(Keys.Control|Keys.Alt|Keys.Shift|Keys.F22,false);window.ApplyButton.PerformClick();Application.DoEvents();
+                Assert(window.KeyNote.Text.Contains("ほかのアプリが使っている")&&tray.HotkeyValue=="Ctrl+Alt+Shift+F24"&&Field<HotkeyWindow>(tray,"nowDoingKey").Registered&&File.ReadAllText(ini).Contains("now_doing_hotkey=Ctrl+Alt+Shift+F24"),"A key another app holds is not saved and the previous key keeps working");
+            }
+            window.ClearButton.PerformClick();window.ApplyButton.PerformClick();Application.DoEvents();
+            Assert(tray.HotkeyValue==null&&!File.ReadAllText(ini).Contains("now_doing_hotkey")&&Field<HotkeyWindow>(tray,"nowDoingKey")==null,"クリア and 適用 remove the key and its line");
+            var colours=typeof(TrayContext).GetMethod("OnUserPreferenceChanged",BindingFlags.Instance|BindingFlags.NonPublic);
+            var system=window.Chosen;system.Theme=ThemeMode.System;window.Choose(system);window.ApplyButton.PerformClick();
+            window.ApplyPalette(ThemePalette.Resolve(ThemeMode.System).IsDark?ThemePalette.Light:ThemePalette.Dark);
+            Task.Run(()=>colours.Invoke(tray,new object[]{null,new UserPreferenceChangedEventArgs(UserPreferenceCategory.General)})).Wait();
+            Assert(Pump(()=>window.BackColor==ThemePalette.Resolve(ThemeMode.System).Surface),"A Windows colour change recolours the open settings window");
+            window.KeyBox.Focus();Application.DoEvents();tray.ExitThread();
+            Assert(window.IsDisposed&&Field<DoubleTapHook>(tray,"nowDoingTap")==null&&Field<HotkeyWindow>(tray,"nowDoingKey")==null,"Exiting with the settings window open leaves no key behind");
+        }
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
+        {
+            var tray=new TrayContext(false,show,new FakeSource(),new ThemeSettings(Path.Combine(hookFixture,"settings-broken.ini")),new FakeLogin(),null,text=>{},null,null,nowDoingHotkey:"Shift+N");
+            var window=OpenSettings(tray);
+            Assert(window.KeyNote.Text.Contains("の書き方が違います")&&window.KeyBox.Text=="Shift+N"&&window.ApplyButton.Enabled,"A key written wrongly shows why when the settings window opens, and can be applied again");
+            tray.ExitThread();
         }
         using(var show=new EventWaitHandle(false,EventResetMode.AutoReset))
         {
@@ -798,11 +846,11 @@ internal static class UiTests
                 Assert(tipLines.Contains(pacedAlert.Title)&&paintRow.TipText.Contains(pacedAlert.Detail)&&tipLines.All(line=>line.Length<=70),"Pointing at a row shows each forecast's title on its own line and its full text");
                 paintRow.Dispose();
                 var timer=Field<System.Windows.Forms.Timer>(context,"refreshTimer");
-                var themes=Field<ToolStripMenuItem>(context,"themeMenu");var menu=Field<ContextMenuStrip>(context,"menu");
+                var menu=Field<ContextMenuStrip>(context,"menu");
                 var widgets=Field<ToolStripMenuItem>(context,"widgetMenu");
-                var dark=(ToolStripMenuItem)themes.DropDownItems[2];var light=(ToolStripMenuItem)themes.DropDownItems[1];var automatic=(ToolStripMenuItem)themes.DropDownItems[0];
                 var darkPalette=ThemePalette.Resolve(ThemeMode.Dark);var lightPalette=ThemePalette.Resolve(ThemeMode.Light);
-                Assert(dark.Checked&&popup.BackColor==darkPalette.Surface,"Startup restores selected dark appearance");
+                var shownSettings=OpenSettings(context);string shownTheme=shownSettings.ThemeChoice.Text;shownSettings.Close();Application.DoEvents();
+                Assert(shownTheme=="ダーク"&&popup.BackColor==darkPalette.Surface,"Startup restores selected dark appearance");
                 Assert(timer.Interval==300000,"Default refresh is five minutes");
                 Assert(Pump(()=>source.Calls==1)&&!source.LastManual,"Startup refresh runs on the message loop as a timed refresh");
                 var learning=Field<ToolStripMenuItem>(context,"learningMenu");
@@ -816,20 +864,20 @@ internal static class UiTests
                     return task.IsCompleted&&source.Calls==1;
                 }),"Refresh during modal deletion confirmation is blocked and deletion succeeds");
                 Assert(popup.Controls.Cast<Control>().All(c=>c.BackColor==darkPalette.Surface),"Data refresh retains dark rows and buttons");
-                CaptureMenu(menu,themes);
-                light.PerformClick();
-                Assert(light.Checked&&!dark.Checked&&!automatic.Checked&&popup.BackColor==lightPalette.Surface&&settings.Load()==ThemeMode.Light,"Menu immediately applies and saves light appearance");
-                Assert(menu.BackColor==lightPalette.Surface&&themes.DropDown.BackColor==lightPalette.Surface,"Both menu levels follow selected appearance");
+                CaptureMenu(menu,widgets);
+                ApplySettings(context,v=>v.Theme=ThemeMode.Light);
+                Assert(popup.BackColor==lightPalette.Surface&&settings.Load()==ThemeMode.Light,"The settings window immediately applies and saves light appearance");
+                Assert(menu.BackColor==lightPalette.Surface&&widgets.DropDown.BackColor==lightPalette.Surface,"Both menu levels follow selected appearance");
                 Assert(widgets.DropDownItems.Count==2&&widgets.DropDown.BackColor==lightPalette.Surface,"Widget actions are available and follow the selected appearance");
-                automatic.PerformClick();
-                Assert(automatic.Checked&&!light.Checked&&!dark.Checked&&settings.Load()==ThemeMode.System,"Automatic appearance is independently selectable and saved");
+                ApplySettings(context,v=>v.Theme=ThemeMode.System);
+                Assert(settings.Load()==ThemeMode.System,"Automatic appearance is independently selectable and saved");
                 var systemPalette=ThemePalette.Resolve(ThemeMode.System);
                 popup.ApplyTheme(systemPalette.IsDark?ThemePalette.Light:ThemePalette.Dark);
                 var preference=typeof(TrayContext).GetMethod("OnUserPreferenceChanged",BindingFlags.Instance|BindingFlags.NonPublic);
                 Task.Run(()=>preference.Invoke(context,new object[]{null,new UserPreferenceChangedEventArgs(UserPreferenceCategory.General)})).Wait();
                 Assert(Pump(()=>popup.BackColor==systemPalette.Surface),"System preference notification safely updates UI from worker thread");
-                dark.PerformClick();
-                Assert(dark.Checked&&popup.BackColor==darkPalette.Surface&&settings.Load()==ThemeMode.Dark,"Dark appearance can be restored without restarting");
+                ApplySettings(context,v=>v.Theme=ThemeMode.Dark);
+                Assert(popup.BackColor==darkPalette.Surface&&settings.Load()==ThemeMode.Dark,"Dark appearance can be restored without restarting");
                 signal.Set();Assert(Pump(()=>popup.Visible),"Second-instance signal opens popup");
                 Assert(Screen.FromControl(popup).WorkingArea.Contains(popup.Bounds),"Popup fits current monitor work area");
                 refresh.PerformClick();Assert(Pump(()=>source.Calls==2)&&source.LastManual,"Manual refresh requests new values as a refresh by hand");
@@ -865,7 +913,7 @@ internal static class UiTests
                 Assert(snapshot.Contains("\"percent\":95")&&snapshot.Contains("残り5%")&&source.Calls==5,"Tray publishes the same usage and alert without a second provider fetch");
                 timer.Stop();refresh.PerformClick();Assert(Pump(()=>source.Calls==6),"Repeated warning refresh is requested");
                 high.RecordedAt=DateTimeOffset.Now;source.Complete(warningValues);Assert(Pump(()=>refresh.Enabled)&&notices.Count==1,"Manual refresh does not repeat the same warning notification");
-                var notifications=Field<ToolStripMenuItem>(context,"notificationMenu");notifications.DropDownItems[2].PerformClick();
+                ApplySettings(context,v=>v.Notifications=NotificationMode.Off);
                 Assert(settings.LoadNotifications()==NotificationMode.Off,"Notification menu persists muted mode");
                 timer.Stop();refresh.PerformClick();Assert(Pump(()=>source.Calls==7),"Muted update is requested");
                 high.RecordedAt=DateTimeOffset.Now;high.Windows[0].Percent=100;source.Complete(warningValues);
@@ -921,14 +969,15 @@ internal static class UiTests
                 context=new TrayContext(false,waitingShow,new FakeSource(),new ThemeSettings(Path.Combine(waitingFixture,"settings.ini")),new FakeLogin(),null,text=>{},waitingSnapshots,null,null,waitingSource,text=>waitingNotices.Add(text));
                 Field<System.Windows.Forms.Timer>(context,"waitingTimer").Interval=50;
                 var waitingPopup=Field<PopupForm>(context,"popup");
-                Assert(!Field<ContextMenuStrip>(context,"menu").Items.Contains(Field<ToolStripMenuItem>(context,"startupMenu")),"A test run without its own sign-in store never reads or changes the real entry");
+                var noStore=OpenSettings(context);bool offered=noStore.StartChoice.Visible;noStore.Close();Application.DoEvents();
+                Assert(!offered,"A test run without its own sign-in store never reads or changes the real entry");
                 var unreadable=new WaitingList{Unreadable=new[]{new WaitingUnreadable{Service="Codex",Reason="記録を読めません"}}};
                 var finishedOnly=new WaitingList{Items=new[]{new WaitingItem{Key="Claude/x",Service="Claude",Place="P",App="claude",Reason=WaitReason.Finished,Since=DateTimeOffset.Now}}};
                 Assert(PopupForm.WaitingHeading(unreadable)=="対応待ちを確認できません"&&PopupForm.WaitingHeading(finishedOnly)=="対応待ちなし","The tray never says 対応待ちなし when a record could not be read");
                 Assert(Pump(()=>waitingPopup.WaitingText.Contains("Claude")&&waitingPopup.WaitingText.Contains("質問")&&waitingPopup.WaitingText.Contains("4分")),"Waiting sessions are listed in the tray with their reason and time");
                 Assert(Pump(()=>{string latest=Field<string>(waitingSnapshots,"latest");return latest!=null&&latest.Contains("\"waiting\":{")&&latest.Contains("\"reason\":\"question\"");}),"The waiting list is shared with Stream Deck");
                 Assert(Pump(()=>waitingNotices.Count==1)&&waitingNotices[0].Contains("が質問の答えを4分待っています"),"A wait longer than 3 minutes is announced once");
-                Field<ToolStripMenuItem>(context,"waitingMenu").DropDownItems.Cast<ToolStripMenuItem>().First(i=>i.Text=="通知しない").PerformClick();
+                ApplySettings(context,v=>v.Waiting=WaitingNoticeMode.Off);
                 waitingSource.Since=DateTimeOffset.Now.AddMinutes(-20);waitingSource.Id="s2";
                 Assert(Pump(()=>waitingPopup.WaitingText.Contains("20分"))&&waitingNotices.Count==1,"Choosing 通知しない stops waiting notifications");
                 Assert(new ThemeSettings(Path.Combine(waitingFixture,"settings.ini")).LoadWaiting()==WaitingNoticeMode.Off,"The waiting notice choice is saved");
@@ -965,24 +1014,25 @@ internal static class UiTests
                 agySource.Complete(three());Assert(Pump(()=>agyRefresh.Enabled)&&agyRows().Length==3&&!Field<string>(agySnapshots,"latest").Contains("antigravity")&&agyPopup.Height<=Screen.FromControl(agyPopup).WorkingArea.Height,"The row goes away when the Antigravity CLI is removed");
                 context.ExitThread();context=null;agySnapshots.Dispose();
             }
-            // Starting at sign-in: the tray menu shows and changes the entry, which starts this app in the background.
+            // Starting at sign-in: the settings window shows and changes the entry, which starts this app in the background.
             using(var startupShow=new EventWaitHandle(false,EventResetMode.AutoReset))
             {
                 string startupFixture=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"test-fixtures",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(startupFixture);
-                var startup=new FakeStartup();var startupWarnings=new List<string>();
-                context=new TrayContext(false,startupShow,new FakeSource(),new ThemeSettings(Path.Combine(startupFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,null,null,null,startup,startupWarning:text=>startupWarnings.Add(text));
-                var startupItem=Field<ToolStripMenuItem>(context,"startupMenu");
-                Assert(startupItem.Text=="Windowsのサインイン時に起動"&&!startupItem.Checked&&Field<ContextMenuStrip>(context,"menu").Items.Contains(startupItem),"The tray menu offers starting at sign-in, off at first");
-                startupItem.PerformClick();
-                Assert(startupItem.Checked&&startup.Value==StartAtSignIn.Command(Application.ExecutablePath),"Turning it on adds an entry that starts this app in the background");
-                startupItem.PerformClick();
-                Assert(!startupItem.Checked&&startup.Value==null,"Turning it off removes the entry");
+                var startup=new FakeStartup();
+                context=new TrayContext(false,startupShow,new FakeSource(),new ThemeSettings(Path.Combine(startupFixture,"settings.ini")),new FakeLogin(),null,text=>{},null,null,null,null,null,startup);
+                var startupWindow=OpenSettings(context);
+                Assert(startupWindow.StartChoice.Text=="Windowsのサインイン時に起動"&&startupWindow.StartChoice.Visible&&!startupWindow.StartChoice.Checked,"The settings window offers starting at sign-in, off at first");
+                startupWindow.Close();Application.DoEvents();
+                ApplySettings(context,v=>v.StartAtSignIn=true);
+                Assert(startup.Value==StartAtSignIn.Command(Application.ExecutablePath),"Turning it on adds an entry that starts this app in the background");
+                ApplySettings(context,v=>v.StartAtSignIn=false);
+                Assert(startup.Value==null,"Turning it off removes the entry");
                 startup.Value=StartAtSignIn.Command(Application.ExecutablePath);
-                typeof(ToolStripDropDown).GetMethod("OnOpening",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(Field<ContextMenuStrip>(context,"menu"),new object[]{new System.ComponentModel.CancelEventArgs()});
-                Assert(startupItem.Checked&&startupWarnings.Count==0,"The menu shows an entry added outside the app when it opens");
-                startup.Fail=true;startupItem.PerformClick();
-                Assert(startupItem.Checked&&startup.Value==StartAtSignIn.Command(Application.ExecutablePath),"A change that cannot be saved leaves the shown state as it is");
-                Assert(startupWarnings.Count==1&&startupWarnings[0]==StartAtSignIn.CouldNotChange,"A change that cannot be saved is reported once");
+                startupWindow=OpenSettings(context);bool shownOn=startupWindow.StartChoice.Checked;startupWindow.Close();Application.DoEvents();
+                Assert(shownOn,"The settings window shows an entry added outside the app when it opens");
+                startup.Fail=true;var failed=ApplySettings(context,v=>v.StartAtSignIn=false);
+                Assert(failed.StartChecked&&startup.Value==StartAtSignIn.Command(Application.ExecutablePath),"A change that cannot be saved leaves the shown state as it is");
+                Assert(failed.Status==StartAtSignIn.CouldNotChange,"A change that cannot be saved is reported in the settings window");
                 context.ExitThread();context=null;
             }
             Console.WriteLine("RESULT "+passed+" UI checks passed");return 0;
