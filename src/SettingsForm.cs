@@ -36,7 +36,9 @@ namespace AIUsageManager
     // What went wrong when the settings were applied; all null when everything was applied and saved.
     internal sealed class SettingsOutcome
     {
-        public string HotkeyProblem, SaveProblem, StartupProblem;
+        public string HotkeyProblem { get; set; }
+        public string SaveProblem { get; set; }
+        public string StartupProblem { get; set; }
         public bool Succeeded { get { return HotkeyProblem == null && SaveProblem == null && StartupProblem == null; } }
     }
 
@@ -138,7 +140,7 @@ namespace AIUsageManager
             Arrange();
         }
 
-        public SettingsValues Shown
+        public SettingsValues Chosen
         {
             get
             {
@@ -226,7 +228,7 @@ namespace AIUsageManager
         void Changed()
         {
             if (choosing) return;
-            apply.Enabled = !Shown.Same(applied) || host.HotkeyProblem != null;
+            apply.Enabled = !Chosen.Same(applied) || host.HotkeyProblem != null;
         }
 
         void ShowNote()
@@ -242,7 +244,7 @@ namespace AIUsageManager
         {
             // The key is put back first, so that the tray app tries the new key with nothing of its own in the way.
             Resume();
-            SettingsOutcome outcome = host.Apply(Shown);
+            SettingsOutcome outcome = host.Apply(Chosen);
             applied = host.Current();
             keyProblem = outcome.HotkeyProblem ?? host.HotkeyProblem;
             Choose(applied);

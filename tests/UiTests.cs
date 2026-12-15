@@ -71,14 +71,14 @@ internal static class UiTests
             Assert(form.RecordKey(Keys.Control|Keys.V,false)&&form.KeyBox.Text=="右Ctrl × 2回","Ctrl+V is not recorded");
             Assert(form.RecordKey(Keys.Alt|Keys.A,false)&&host.Calls.Count(c=>c=="Apply")==0,"Alt+A in the key box does not press 適用");
             Assert(!form.RecordKey(Keys.Tab,false)&&!form.RecordKey(Keys.Escape,false)&&!form.RecordKey(Keys.Enter,false)&&!form.RecordKey(Keys.Alt|Keys.F4,false),"Tab, Esc, Enter and Alt+F4 keep their usual meaning");
-            Assert(form.RecordKey(Keys.Control|Keys.Alt|Keys.N,false)&&form.KeyBox.Text=="Ctrl+Alt+N"&&form.Shown.Hotkey=="Ctrl+Alt+N"&&form.ApplyButton.Enabled,"Pressing a combination records it");
+            Assert(form.RecordKey(Keys.Control|Keys.Alt|Keys.N,false)&&form.KeyBox.Text=="Ctrl+Alt+N"&&form.Chosen.Hotkey=="Ctrl+Alt+N"&&form.ApplyButton.Enabled,"Pressing a combination records it");
             form.ApplyButton.PerformClick();Application.DoEvents();
             Assert(host.Values.Hotkey=="Ctrl+Alt+N"&&!form.ApplyButton.Enabled&&host.Calls.SkipWhile(c=>c!="Apply").Skip(1).LastOrDefault()=="Pause"&&form.Recording,"Applying while the key box is chosen keeps the key stopped afterwards");
             form.ThemeChoice.Focus();Application.DoEvents();
             Assert(!form.Recording&&host.Calls.Last()=="Resume","Leaving the key box gives the key back");
-            form.DownButton.PerformClick();Assert(form.Shown.Hotkey=="DoubleCtrl"&&form.KeyBox.Text=="Ctrl × 2回","▼ chooses the first double press");
-            form.UpButton.PerformClick();Assert(form.Shown.Hotkey=="DoubleRightAlt","▲ goes back round");
-            form.ClearButton.PerformClick();Assert(form.Shown.Hotkey==null&&form.KeyBox.Text=="なし","クリア chooses no key");
+            form.DownButton.PerformClick();Assert(form.Chosen.Hotkey=="DoubleCtrl"&&form.KeyBox.Text=="Ctrl × 2回","▼ chooses the first double press");
+            form.UpButton.PerformClick();Assert(form.Chosen.Hotkey=="DoubleRightAlt","▲ goes back round");
+            form.ClearButton.PerformClick();Assert(form.Chosen.Hotkey==null&&form.KeyBox.Text=="なし","クリア chooses no key");
             host.NextOutcome=new SettingsOutcome{HotkeyProblem="ショートカット「Ctrl+Alt+M」は、ほかのアプリが使っているため使えません"};
             form.RecordKey(Keys.Control|Keys.Alt|Keys.M,false);form.ApplyButton.PerformClick();
             Assert(form.KeyNote.Text==host.NextOutcome.HotkeyProblem&&form.KeyNote.ForeColor==ThemePalette.Dark.Red&&form.KeyBox.Text=="Ctrl+Alt+N","A key that cannot be used is not kept and the reason is shown");
