@@ -145,14 +145,8 @@ namespace AIUsageManager
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("終了",null,(s,e)=>ExitThread());
             ApplyTheme();
-            // The shortcut key for the いまやってること window (now_doing_hotkey in settings.ini): a key registered with
-            // Windows, or a double press of Ctrl or Shift found by a keyboard hook while the tray app runs.
-            NowDoingHotkey hotkey=NowDoingHotkey.Parse(nowDoingHotkey);
-            bool hotkeyReady=false;
-            if(hotkey!=null&&hotkey.Double!=DoubleTapKey.None) {nowDoingTap=new DoubleTapHook(hotkey.Double,()=>OpenNowDoing(true));hotkeyReady=nowDoingTap.Installed;}
-            else if(hotkey!=null) {nowDoingKey=new HotkeyWindow(hotkey,()=>OpenNowDoing(false));hotkeyReady=nowDoingKey.Registered;}
-            string hotkeyProblem=NowDoingHotkey.Problem(nowDoingHotkey,hotkey,hotkeyReady);
-            if(hotkeyProblem!=null)tray.ShowBalloonTip(8000,"いまやってること",hotkeyProblem,ToolTipIcon.Warning);
+            // The shortcut key for the いまやってること window (now_doing_hotkey in settings.ini).
+            if(UseHotkey(nowDoingHotkey)!=null)tray.ShowBalloonTip(8000,"いまやってること",HotkeyProblem,ToolTipIcon.Warning);
             menu.Opening+=(s,e)=> {
                 ApplyTheme();
                 // The entry can also be changed outside the app (for example by another copy of it).
@@ -475,6 +469,43 @@ namespace AIUsageManager
         void PublishSnapshot() { if(snapshots!=null)snapshots.Publish(UsageSnapshot.Create(latest,DateTimeOffset.Now,refreshing,latestStatus,latestWaiting,latestNowDoing,latestAntigravity)); }
         HotkeyWindow nowDoingKey;
         DoubleTapHook nowDoingTap;
+        bool hotkeyPaused;
+        // The now_doing_hotkey value the tray app uses (null for none), and why it does not work (null when it does or there is none).
+        internal string HotkeyValue { get; private set; }
+        public string HotkeyProblem { get; private set; }
+        // Puts this key in place of the one in use, without a restart: a key registered with Windows, or a double press of
+        // Ctrl, Shift or Alt found by a keyboard hook. Returns why it does not work, or null.
+        internal string UseHotkey(string value)
+        {
+            ReleaseHotkey();hotkeyPaused=false;
+            HotkeyValue=string.IsNullOrWhiteSpace(value)?null:value.Trim();
+            HotkeyProblem=TakeHotkey();
+            return HotkeyProblem;
+        }
+        // While the settings window's key box is chosen, the key is given back to Windows, so that pressing it is recorded
+        // there instead of opening the input window.
+        public void PauseHotkey() { if(hotkeyPaused)return;ReleaseHotkey();hotkeyPaused=true; }
+        public void ResumeHotkey() { if(!hotkeyPaused||exiting)return;hotkeyPaused=false;HotkeyProblem=TakeHotkey(); }
+        string TakeHotkey()
+        {
+            NowDoingHotkey hotkey=NowDoingHotkey.Parse(HotkeyValue);
+            bool ready=false;
+            if(exiting)return null;
+            if(hotkey!=null&&hotkey.Double!=DoubleTapKey.None) {
+                nowDoingTap=new DoubleTapHook(hotkey.Double,()=>OpenNowDoing(true));ready=nowDoingTap.Installed;
+                if(!ready){nowDoingTap.Dispose();nowDoingTap=null;}
+            }
+            else if(hotkey!=null) {
+                nowDoingKey=new HotkeyWindow(hotkey,()=>OpenNowDoing(false));ready=nowDoingKey.Registered;
+                if(!ready){nowDoingKey.Dispose();nowDoingKey=null;}
+            }
+            return NowDoingHotkey.Problem(HotkeyValue,hotkey,ready);
+        }
+        void ReleaseHotkey()
+        {
+            if(nowDoingKey!=null){nowDoingKey.Dispose();nowDoingKey=null;}
+            if(nowDoingTap!=null){nowDoingTap.Dispose();nowDoingTap=null;}
+        }
         // Opens the いまやってること window as its own process, the same way the Stream Deck key does. Windows lets the
         // app that got the shortcut key bring a window to the front, and this passes that on to the new process. A double
         // press gives no such permission, so that window is told it may send one unused key to come to the front.
@@ -506,8 +537,7 @@ namespace AIUsageManager
         {
             if(exiting)return;exiting=true;
             if(aiDoneDetail!=null){SystemEvents.SessionEnding-=OnSessionEnding;FlushAiDone();}
-            if(nowDoingKey!=null){nowDoingKey.Dispose();nowDoingKey=null;}
-            if(nowDoingTap!=null)nowDoingTap.Dispose();
+            ReleaseHotkey();
             SystemEvents.UserPreferenceChanged-=OnUserPreferenceChanged;
             refreshTimer.Stop();displayTimer.Stop();waitingTimer.Stop();nowDoingTimer.Stop();cancellation.Cancel();showWait.Unregister(null);
             if(refreshWait!=null)refreshWait.Unregister(null);
