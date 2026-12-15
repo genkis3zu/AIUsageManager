@@ -95,6 +95,54 @@ namespace AIUsageManager
             catch (UnauthorizedAccessException) { return false; }
             catch (SecurityException) { return false; }
         }
+        // The settings window's key: now_doing_hotkey=<value> goes where that line is (the first one when there are several;
+        // the others go), at the end when there is none, and the line goes when value is empty. Every other line stays exactly
+        // as it is, blank lines, trailing spaces and line endings included. A settings.ini that is not UTF-8 is never rewritten.
+        public bool SaveHotkey(string value)
+        {
+            const string Key = "now_doing_hotkey";
+            try
+            {
+                string existing = "";
+                bool bom = false;
+                if (File.Exists(path)) {
+                    byte[] bytes = File.ReadAllBytes(path);
+                    bom = bytes.Length>=3&&bytes[0]==0xEF&&bytes[1]==0xBB&&bytes[2]==0xBF;
+                    try { existing=new System.Text.UTF8Encoding(false,true).GetString(bytes,bom?3:0,bytes.Length-(bom?3:0)); }
+                    catch (System.Text.DecoderFallbackException) { return false; }
+                }
+                bool keep=!string.IsNullOrWhiteSpace(value);
+                string line=Key+"="+(keep?value.Trim():"");
+                string newline=existing.Contains("\r\n")?"\r\n":existing.Contains("\n")?"\n":"\r\n";
+                var text=new System.Text.StringBuilder();
+                bool written=false;
+                string[] parts=existing.Split('\n');
+                for(int i=0;i<parts.Length;i++) {
+                    string raw=parts[i];
+                    bool carriage=raw.EndsWith("\r",StringComparison.Ordinal);
+                    string content=carriage?raw.Substring(0,raw.Length-1):raw;
+                    // The part after the last \n has no line ending of its own (it is empty when the file ends with one).
+                    string ending=i==parts.Length-1?(carriage?"\r":""):(carriage?"\r\n":"\n");
+                    int equals=content.IndexOf('=');
+                    if(equals>0&&content.Substring(0,equals).Trim()==Key) {
+                        if(keep&&!written){text.Append(line).Append(ending);written=true;}
+                        continue;
+                    }
+                    text.Append(content).Append(ending);
+                }
+                if(keep&&!written) {
+                    if(text.Length>0&&text[text.Length-1]!='\n')text.Append(newline);
+                    text.Append(line).Append(newline);
+                }
+                File.WriteAllText(path + ".tmp", text.ToString(), new System.Text.UTF8Encoding(bom));
+                if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
+                else File.Move(path + ".tmp", path);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (SecurityException) { return false; }
+        }
     }
 
     internal sealed class ThemePalette
