@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using AIUsageManager;
+using Keys = System.Windows.Forms.Keys;
 
 internal static partial class Tests
 {
@@ -268,6 +269,28 @@ internal static partial class Tests
             Assert(NowDoingHotkey.Problem("Shift+N", null, false) == "settings.ini の now_doing_hotkey「Shift+N」の書き方が違います（例: Ctrl+Alt+N、DoubleCtrl）");
             Assert(NowDoingHotkey.Problem("Ctrl+Alt+N", NowDoingHotkey.Parse("Ctrl+Alt+N"), false) == "ショートカット「Ctrl+Alt+N」は、ほかのアプリが使っているため使えません");
             Assert(NowDoingHotkey.Problem("Ctrl+Alt+N", NowDoingHotkey.Parse("Ctrl+Alt+N"), true) == null);
+        });
+        Check("The settings window shows the key the way people read it", () => {
+            Assert(NowDoingHotkey.Display(null) == "なし" && NowDoingHotkey.Display("  ") == "なし");
+            Assert(NowDoingHotkey.Display("DoubleRightCtrl") == "右Ctrl × 2回" && NowDoingHotkey.Display("doublectrl") == "Ctrl × 2回" && NowDoingHotkey.Display("DoubleLeftAlt") == "左Alt × 2回");
+            Assert(NowDoingHotkey.Display(" ctrl + alt + n ") == "Ctrl+Alt+N" && NowDoingHotkey.Display("Win+Shift+F12") == "Shift+Win+F12" && NowDoingHotkey.Display("Alt+1") == "Alt+1");
+            Assert(NowDoingHotkey.Display(" Shift+N ") == "Shift+N");
+        });
+        Check("The settings window records only combinations with two of Ctrl, Alt and Shift", () => {
+            Assert(NowDoingHotkey.Recorded(Keys.Control | Keys.Alt | Keys.N, false) == "Ctrl+Alt+N");
+            Assert(NowDoingHotkey.Recorded(Keys.Control | Keys.Shift | Keys.F12, false) == "Ctrl+Shift+F12");
+            Assert(NowDoingHotkey.Recorded(Keys.Alt | Keys.Shift | Keys.D1, false) == "Alt+Shift+1");
+            Assert(NowDoingHotkey.Recorded(Keys.Control | Keys.Alt | Keys.Shift | Keys.Space, false) == "Ctrl+Alt+Shift+Space");
+            foreach (Keys refused in new[] { Keys.Control | Keys.C, Keys.Control | Keys.V, Keys.Control | Keys.A, Keys.Alt | Keys.F4, Keys.Alt | Keys.Space,
+                Keys.Control | Keys.Space, Keys.Control | Keys.Alt | Keys.Menu, Keys.Control | Keys.Alt | Keys.OemPeriod, Keys.Control | Keys.Alt | Keys.Enter, Keys.Shift | Keys.A, Keys.N })
+                Assert(NowDoingHotkey.Recorded(refused, false) == null);
+            Assert(NowDoingHotkey.Recorded(Keys.Control | Keys.Alt | Keys.N, true) == null);
+            Assert(NowDoingHotkey.Parse(NowDoingHotkey.Recorded(Keys.Control | Keys.Shift | Keys.F12, false)) != null);
+        });
+        Check("▲▼ goes round the nine double presses", () => {
+            Assert(NowDoingHotkey.Step(null, 1) == "DoubleCtrl" && NowDoingHotkey.Step("Ctrl+Alt+N", -1) == "DoubleCtrl" && NowDoingHotkey.Step("Shift+N", 1) == "DoubleCtrl");
+            Assert(NowDoingHotkey.Step("DoubleCtrl", 1) == "DoubleLeftCtrl" && NowDoingHotkey.Step("DoubleCtrl", -1) == "DoubleRightAlt" && NowDoingHotkey.Step("DoubleRightAlt", 1) == "DoubleCtrl");
+            Assert(NowDoingHotkey.Step("doublerightctrl", 1) == "DoubleShift");
         });
         Check("Double-press settings for Ctrl, Shift and Alt are read, and Win double presses are not", () => {
             var cases = new System.Collections.Generic.Dictionary<string, DoubleTapKey> {
