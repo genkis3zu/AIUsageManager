@@ -14,8 +14,8 @@
 | Obsidian プラグイン | ノート上部に表示、Claudian への受け渡し | トレイアプリから15秒ごとに受け取る | `obsidian/` |
 | Windows ウィジェット | ウィジェットボード（Win+W）に表示 | 自分で5分ごとに取得する | `widgets/` |
 
-- トレイアプリからほかの部品へは、この PC の同じ利用者だけが読める名前付きパイプで渡します（`src/Snapshot.cs`）。
-- 取得結果は `%USERPROFILE%\.ai-usage-shared\` に置き、ほかのアプリと共有します。自動の更新では270秒、手動の更新では180秒以内の結果があれば、取得先を呼ばずに使います（`src/SharedUsage.cs`）。
+- トレイアプリから Stream Deck と Obsidian へは、この PC の同じ利用者だけが読める名前付きパイプで渡します（`src/Snapshot.cs`）。
+- Claude と Codex の取得結果は `%USERPROFILE%\.ai-usage-shared\` に置き、ほかのアプリと共有します。自動の更新では270秒、手動の更新では180秒以内の結果があれば、取得先を呼ばずに使います（`src/SharedUsage.cs`）。
 
 ## 最初から動く機能
 
@@ -55,6 +55,8 @@
 
 トレイアプリと同じフォルダーの `settings.ini` に書いた機能だけが動きます。書き方は [streamdeck-guide.md](../docs/streamdeck-guide.md) にあります。
 
+下の表の機能には、日誌の場所を書く `now_doing_note` も要ります。無くても動くのは、入力窓を開くキーと、入力窓のボタンのうち「文を入れる」「命令の結果をコピーする」だけです。
+
 | 機能 | 内容 | 必要な設定 | 関係するファイル |
 |---|---|---|---|
 | いまやってること | 小さな入力窓から、日誌の「日中ログ」に時刻と1件を書く | `now_doing_note` | `NowDoing.cs`、`NowDoingForm.cs` |
@@ -62,7 +64,7 @@
 | 入力窓のボタン | 文を入れる・記録する・命令の結果をコピーする（Alt+1〜9） | `now_doing_button1`〜`9` | `NowDoingCommand.cs` |
 | Claudian への送信 | Enter で日誌に書いて Obsidian の Claudian にも送る。Ctrl+Enter は記録だけ | `now_doing_claudian=on` と Obsidian プラグイン | `obsidian/src/claudian.js` |
 | 記録後の命令 | 日誌に書いたあと、自分のスクリプトを動かす | `now_doing_after` | `NowDoingScript.cs` |
-| まだのこと | 自分のスクリプトが出す一覧を表示し、「着手」「済み」を付ける | `now_doing_reminder`、`now_doing_done` | `Reminder.cs`、`ReminderForm.cs` |
+| まだのこと | 自分のスクリプトが出す一覧を表示し、「着手」「済み」を付ける | `now_doing_reminder`（「済み」を付けるには `now_doing_done` も） | `Reminder.cs`、`ReminderForm.cs` |
 | AI の完了の記録 | 終わった作業を日誌に2行で残す | `now_doing_ai_done=on` | `AiDone.cs` |
 | AI の完了の詳しい記録 | 頼んだこと・返事・コミットも残す。会話の記録を読む | 上に加えて `now_doing_ai_done_detail=on` | `AiDoneDetail.cs`、`AiTurns.cs` |
 
@@ -109,7 +111,7 @@
 | 同じフォルダーの `app-location.json` | アプリの場所。Stream Deck が起動に使う |
 | 同じフォルダーの `now-doing-last.md`、`ai-done-last.md` | 日誌に書く直前の控え |
 | 同じフォルダーの `claudian-message.json` | Claudian へ渡す文。受け取ると消える |
-| `%USERPROFILE%\.ai-usage-shared\` | ほかのアプリと共有する取得結果 |
+| `%USERPROFILE%\.ai-usage-shared\` | ほかのアプリと共有する、Claude と Codex の取得結果 |
 
 外部との通信と、読むファイルの詳しい説明は [privacy.md](../docs/privacy.md) にあります。
 
@@ -117,10 +119,11 @@
 
 | 引数 | 動き |
 |---|---|
-| なし、`--show` | 常駐を始める。すでに動いていれば一覧を開く |
+| なし | 常駐を始める。すでに動いていれば一覧を開く |
+| `--show` | 一覧を開く。動いていなければ常駐も始める |
 | `--background` | 窓を出さずに常駐を始める |
-| `--refresh` | 使用量を更新する |
-| `--login-claude`、`--login-codex`、`--login-grok` | 公式 CLI のログインを始める |
+| `--refresh` | 使用量を更新する。動いていなければ常駐を始める |
+| `--login-claude`、`--login-codex`、`--login-grok` | 公式 CLI のログインを始める。動いていなければ常駐も始める |
 | `--now-doing`、`--now-doing-tap` | いまやってることの入力窓を開く |
 | `--reminder`、`--reminder-note` | まだのことの窓を開く（後者は日誌も開く） |
 | `--obsidian-data`、`--widget-data`、`--widget-refresh`、`--widget-sample` | ほかの部品がデータを受け取るための内部用 |
