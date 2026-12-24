@@ -398,6 +398,24 @@ internal static partial class Tests
             File.WriteAllBytes(ini, sjis);
             Assert(!new ThemeSettings(ini).Save(ThemeMode.Dark) && Convert.ToBase64String(File.ReadAllBytes(ini)) == Convert.ToBase64String(sjis));
         });
+        // Long lines, such as nine buttons and script commands, take settings.ini past 4096 characters.
+        string longLines = "now_doing_note=C:\\N\\日誌.md\r\nnow_doing_button1=text:" + new string('あ', 5000) + "\r\n";
+        Check("The choices in a long settings.ini are read", () => {
+            string ini = Path.Combine(dir, "long-read.ini");
+            File.WriteAllText(ini, "theme=dark\r\nnotifications=off\r\n" + longLines + "waiting=frequent\r\n", new UTF8Encoding(false));
+            var settings = new ThemeSettings(ini);
+            Assert(settings.Load() == ThemeMode.Dark && settings.LoadNotifications() == NotificationMode.Off && settings.LoadWaiting() == WaitingNoticeMode.Frequent);
+        });
+        Check("Saving one choice in a long settings.ini keeps the other choices and lines", () => {
+            string ini = Path.Combine(dir, "long-save.ini");
+            File.WriteAllText(ini, "theme=dark\r\nnotifications=off\r\nwaiting=frequent\r\n" + longLines, new UTF8Encoding(false));
+            Assert(new ThemeSettings(ini).Save(ThemeMode.Light));
+            Assert(File.ReadAllText(ini) == "theme=light\r\nnotifications=off\r\nwaiting=frequent\r\n" + longLines);
+            Assert(new ThemeSettings(ini).SaveNotifications(NotificationMode.Thresholds));
+            Assert(File.ReadAllText(ini) == "theme=light\r\nnotifications=thresholds\r\nwaiting=frequent\r\n" + longLines);
+            Assert(new ThemeSettings(ini).SaveWaiting(WaitingNoticeMode.Off));
+            Assert(File.ReadAllText(ini) == "theme=light\r\nnotifications=thresholds\r\nwaiting=off\r\n" + longLines);
+        });
         Check("Saving the key changes only the now_doing_hotkey line, where it is", () => {
             string ini = Path.Combine(dir, "hotkey.ini");
             string before = "theme=light\r\n\r\nnow_doing_note=C:\\N\\日誌.md\r\nnow_doing_hotkey=DoubleRightAlt\r\nnow_doing_button1=text:⏱️ \r\n";

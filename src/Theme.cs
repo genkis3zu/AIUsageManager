@@ -17,59 +17,51 @@ namespace AIUsageManager
         { return new ThemeSettings(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini")); }
         string ReadSettings()
         {
-            try
-            {
-                using (var reader = new StreamReader(path))
-                {
-                    char[] buffer = new char[4097];
-                    int read=reader.ReadBlock(buffer,0,buffer.Length);
-                    return read>4096?"":new string(buffer,0,read);
-                }
-            }
+            try { return File.ReadAllText(path); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             catch (SecurityException) { }
             return "";
         }
-        public ThemeMode Load()
+        public ThemeMode Load() { return ThemeIn(ReadSettings()); }
+        public NotificationMode LoadNotifications() { return NotificationsIn(ReadSettings()); }
+        public WaitingNoticeMode LoadWaiting() { return WaitingIn(ReadSettings()); }
+        static ThemeMode ThemeIn(string text)
         {
-            foreach(string line in ReadSettings().Split('\n')) {
+            foreach(string line in text.Split('\n')) {
                 if(line.Trim()=="theme=dark")return ThemeMode.Dark;
                 if(line.Trim()=="theme=light")return ThemeMode.Light;
             }
             return ThemeMode.System;
         }
-        public NotificationMode LoadNotifications()
+        static NotificationMode NotificationsIn(string text)
         {
-            foreach(string line in ReadSettings().Split('\n')) {
+            foreach(string line in text.Split('\n')) {
                 if(line.Trim()=="notifications=off")return NotificationMode.Off;
                 if(line.Trim()=="notifications=thresholds")return NotificationMode.Thresholds;
             }
             return NotificationMode.All;
         }
-        public WaitingNoticeMode LoadWaiting()
+        static WaitingNoticeMode WaitingIn(string text)
         {
-            foreach(string line in ReadSettings().Split('\n')) {
+            foreach(string line in text.Split('\n')) {
                 if(line.Trim()=="waiting=off")return WaitingNoticeMode.Off;
                 if(line.Trim()=="waiting=frequent")return WaitingNoticeMode.Frequent;
             }
             return WaitingNoticeMode.Standard;
         }
         public bool Save(ThemeMode mode)
-        { return Save(mode,LoadNotifications(),LoadWaiting()); }
+        { return Save(mode,null,null); }
         public bool SaveNotifications(NotificationMode mode)
-        { return Save(Load(),mode,LoadWaiting()); }
+        { return Save(null,mode,null); }
         public bool SaveWaiting(WaitingNoticeMode mode)
-        { return Save(Load(),LoadNotifications(),mode); }
-        bool Save(ThemeMode mode,NotificationMode notifications,WaitingNoticeMode waiting)
+        { return Save(null,null,mode); }
+        // null keeps the choice in the file. It comes from the same read as the lines written back, so a settings.ini that
+        // cannot be read is not saved over with the defaults.
+        bool Save(ThemeMode? newTheme,NotificationMode? newNotifications,WaitingNoticeMode? newWaiting)
         {
-            string value = mode == ThemeMode.Dark ? "dark" : mode == ThemeMode.Light ? "light" : "system";
-            string alertValue=notifications==NotificationMode.Off?"off":notifications==NotificationMode.Thresholds?"thresholds":"all";
             try
             {
-                string waitingValue=waiting==WaitingNoticeMode.Off?"off":waiting==WaitingNoticeMode.Frequent?"frequent":"standard";
-                // Lines this class does not own (e.g. the now_doing_ keys) are kept as they are.
-                var text=new System.Text.StringBuilder("theme=" + value + Environment.NewLine+"notifications="+alertValue+Environment.NewLine+"waiting="+waitingValue+Environment.NewLine);
                 // A settings.ini that is not UTF-8 is never rewritten: its other lines (such as a diary path in Japanese)
                 // would be damaged. The choice then applies only until the app closes.
                 string existing="";
@@ -79,6 +71,14 @@ namespace AIUsageManager
                     try { existing=new System.Text.UTF8Encoding(false,true).GetString(bytes,bom?3:0,bytes.Length-(bom?3:0)); }
                     catch (System.Text.DecoderFallbackException) { return false; }
                 }
+                ThemeMode mode=newTheme??ThemeIn(existing);
+                NotificationMode notifications=newNotifications??NotificationsIn(existing);
+                WaitingNoticeMode waiting=newWaiting??WaitingIn(existing);
+                string value = mode == ThemeMode.Dark ? "dark" : mode == ThemeMode.Light ? "light" : "system";
+                string alertValue=notifications==NotificationMode.Off?"off":notifications==NotificationMode.Thresholds?"thresholds":"all";
+                string waitingValue=waiting==WaitingNoticeMode.Off?"off":waiting==WaitingNoticeMode.Frequent?"frequent":"standard";
+                // Lines this class does not own (e.g. the now_doing_ keys) are kept as they are.
+                var text=new System.Text.StringBuilder("theme=" + value + Environment.NewLine+"notifications="+alertValue+Environment.NewLine+"waiting="+waitingValue+Environment.NewLine);
                 foreach(string raw in existing.Split('\n')) {
                     string line=raw.TrimEnd('\r');
                     int equals=line.IndexOf('=');
